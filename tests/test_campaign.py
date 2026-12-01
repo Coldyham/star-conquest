@@ -45,14 +45,15 @@ def test_week_start_is_the_monday_in_utc():
 
 
 def test_the_map_scales_with_last_weeks_players():
-    assert campaign.field_count(0) == campaign.FIELD_MIN
-    assert campaign.field_count(5) == 20
-    assert campaign.field_count(100) == campaign.FIELD_MAX
     assert campaign.home_count(0) == campaign.HOMES_MIN
     assert campaign.home_count(6) == 8
+    assert campaign.home_count(100) == campaign.HOMES_MAX
+    assert campaign.field_count(0) == 12
+    assert campaign.field_count(5) == 21
+    assert campaign.field_count(100) == 36
     graph = _graph(active=5)
     kinds = [n["kind"] for n in graph["nodes"]]
-    assert kinds.count("field") == 20 and kinds.count("home") == 7
+    assert kinds.count("field") == 21 and kinds.count("home") == 7
 
 
 def test_the_graph_is_connected_and_every_home_hangs_off_one_edge_node():
@@ -187,10 +188,12 @@ def test_cut_nodes_finds_the_chokes_of_the_field_alone():
 
 
 def test_the_field_has_fewer_choke_points_than_a_game_board():
-    # A game board's 0.4 averaged 6.3 cut nodes on a 20-node field.
-    total = sum(len(campaign.cut_nodes(20, _graph(active=5, seed=seed)["lanes"]))
+    # On a 21-node field over 200 layouts, a game board's 0.4 averaged 7.9 cut
+    # nodes and the field's 0.6 averaged 4.6.
+    n_field = campaign.field_count(5)
+    total = sum(len(campaign.cut_nodes(n_field, _graph(active=5, seed=seed)["lanes"]))
                 for seed in range(20))
-    assert total / 20 < 4
+    assert total / 20 < 6
 
 
 def test_cut_nodes_hold_the_biggest_maps_and_never_a_mystery():

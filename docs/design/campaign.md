@@ -640,6 +640,129 @@ the new fields; the reminder text), `tools/campaign.py` (write `allowance`,
 `GRAPH_VERSION` 2), and tests in `leaderboard/tests/campaign.test.mjs` and
 `tests/test_campaign.py`, including a version-1 week folding as before.
 
+## Parallel graphs, friends' graphs and the week's best (proposed)
+
+**Proposed 2026-12-01, not built.** What happens when more players turn up than
+one week's graph can hold: a full graph opens a parallel copy of itself with
+its own winner, a group of friends can have a copy of their own, and a derived
+table names who had the best score on the most of the week's nodes, whatever
+graph they played in. The public part stays derived in `fold` from posted
+scores. Only a friends' graph stores anything: that it exists, and who joined it.
+
+### A week's size: at most 12 homes, 3 field nodes each (built 2026-12-01)
+
+The worker sizes a week from last week's players: `home_count` is players +
+`HOMES_SPARE` (2) within `HOMES_MIN` to `HOMES_MAX` (4 to 12), and `field_count`
+is `FIELD_PER_HOME` (3) per home, so 12 to 36 field nodes. Weeks already stored
+keep their graphs.
+
+Before, the field was 4 per player within 12 to 40 nodes and homes had no
+ceiling of their own. Past about 10 players the field stopped and homes kept
+growing, and `_layout` hands `peripheral_starts` at most one home per field
+node (`min(n_homes, n_field)`), a silent cap of 40. Once homes outnumber the
+rim, the "edge" nodes it picks are inside the field, and a home pushed
+`HOME_OFFSET` out from an inside node lands among the field. Measured over 20
+seeds per row with `_layout`:
+
+| active last week | field | homes asked | built | home lanes crossing a field lane | homes within 60 units of another node |
+|---|---|---|---|---|---|
+| 10 (old sizing) | 40 | 12 | 12 | 0.1 | 0.5 |
+| 20 (old sizing) | 40 | 22 | 22 | 0.8 | 2.9 |
+| 30 (old sizing) | 40 | 32 | 32 | 3.5 | 7.5 |
+| 40 or more (old sizing) | 40 | 42 or more | 40 | 5.6 | 11.6 |
+| 10 or more (now) | 36 | 12 | 12 | 0.05 | 0.65 |
+
+The meshing (`FIELD_EXTRA_EDGE_FRACTION` 0.6) still leaves fewer cut nodes than
+a game board's 0.4 at every size: over 200 layouts, 4.6 against 7.9 at 21 field
+nodes.
+
+**What the cap leaves open is a full week.** With 12 homes, a 13th player is
+turned away: every home answers `home-taken`. It also happens below the cap
+whenever more than two new players arrive in one week. Parallel graphs are the
+proposed answer.
+
+### Public parallel graphs, still derived
+
+- **Every graph is the same stored week.** The same field and home maps, the
+  same seeds, so one `campaigns` row, one embargo and one `campaign_games` match
+  per map. Nothing in the worker or the schema changes for the public part.
+- **`fold` gives each home claim a graph.** A win on a home taken in graph 1 is
+  still refused (`home-taken`) while any home in graph 1 is free. Once graph 1 is
+  full (every home taken; at most 12), the first win on any home opens graph 2,
+  and so on. Posting order decides it, like everything else
+  in `fold`.
+- **Each graph folds only its members' scores.** A field score counts in the
+  poster's own graph and nowhere else, so a record set in graph 2 never takes a
+  node from its holder in graph 1. Captures, grace, passage and (if built) the
+  allowance all work per graph unchanged.
+- **The page shows one graph at a time**, the viewer's own by default, with a
+  switcher and each graph's player count. Graphs are numbered, never named, so
+  nothing needs storing.
+
+**The catch is a lonely graph.** The first player to spill over is alone in
+graph 2 and takes nodes unopposed until someone else joins. A graph that opens
+on Thursday is the latecomer's problem the single graph already has. The week's
+best (below) is the counterweight: winning graph 2 alone does not make you the
+week's best player.
+
+### Friends' graphs
+
+A group of friends who want to play only each other get a graph of their own,
+on the same week's maps. It cannot be truly private: their scores are posted
+like any other, count on each map's records and in the week's best, and their
+replays lift with the embargo.
+
+Membership cannot be derived: nothing in a public score says its poster meant
+to join a group. The smallest stored version:
+
+- **A group row**: week, an id, a display name, made through an endpoint. The
+  link to it carries the id. Anyone with the link can join, which is the point
+  among friends; claimed names stop anyone posting under a member's name.
+- **Only the home claim carries the id.** It travels as per-score metadata, the
+  way `Challenge.campaign` reaches `scores.campaign_start`: a new `Challenge`
+  field and a `scores` column on the column grant (`test_schema_grants`).
+  Never a `Settings` field, which would break `campaign_games`' jsonb match and
+  the node would never see the score. A member's later field scores follow the
+  membership `fold` derives from the claim.
+- **A group's graph is folded like any parallel graph**, from its members'
+  scores only. It needs no cap; a group that outgrows its homes is turned away
+  as a single graph is today.
+
+### The week's best
+
+For each of the week's nodes (field and homes), the best counted score at the
+week's end, a tie going to the earlier post as `crown_holders` does; then count
+nodes per player. It is `crown_holders` limited to the week's maps and frozen at
+the week's end, so it needs no parallel graphs and could ship first.
+
+It is a different contest from the campaign. It ignores reach, so it rewards
+playing every node's map well rather than holding ground, which matches what
+crowns already reward. That is what makes it the counterweight to a lonely
+graph and the thing that compares friends' graphs with the public ones.
+
+### Left to decide
+
+- **One home per week across every graph, or one public and one friends'?**
+  One keeps the week's best simple (nobody's score is in two graphs). Two lets
+  someone play their friends without leaving the public campaign.
+- **Who counts in the week's best**: only players with a home in some graph,
+  or anyone who posted on a node's map. The maps are playable by anyone who has
+  the link; only the replays are embargoed.
+- **What the week's winner is called** on the campaign page once there are
+  several graphs: each graph's winner, the week's best, or both side by side.
+
+### What building it would touch
+
+The week's best: a view or RPC over `counted_scores` and `campaign_games` for a
+closed week, and a panel on the campaign page. Parallel graphs: `fold` (the
+graph per home claim, a fold per graph), `attemptStatus` (graph-aware
+`home-taken`), the campaign page's switcher and the in-game status
+(`starconquest/campaign.py`).
+Friends' graphs: the group table, its RLS and grants, an endpoint, the
+`Challenge` field and `scores` column, the link and the page's join flow.
+Tests in `leaderboard/tests/campaign.test.mjs` and `tests/test_campaign.py`,
+including a week with one graph folding exactly as it does today.
+
 ## Campaign fleets (decided against)
 
 **Decided against (2026-10-26):** the grace period, as built, is the answer.

@@ -50,10 +50,9 @@ from tools.bot_replay import MISSING_CREDENTIALS, ApiError, Supabase, credential
 from tools.craters import CRATERS
 
 GRAPH_VERSION = 1
-FIELD_PER_PLAYER = 4          # field nodes per player active last week...
-FIELD_MIN, FIELD_MAX = 12, 40 # ...within these bounds (40 keeps mapgen's standard box)
-HOMES_MIN = 4                 # homes: last week's players + HOMES_SPARE, at least this
+HOMES_MIN, HOMES_MAX = 4, 12  # homes: last week's players + HOMES_SPARE, within these
 HOMES_SPARE = 2
+FIELD_PER_HOME = 3            # field nodes per home: 12 to 36
 MYSTERY_MIN, MYSTERY_MAX = 1, 2
 SYMMETRIC_SHARE = 0.2         # a config whose symmetric plays are under this share
 SYMMETRIC_CHANCE = 0.25       # ...of its random ones may appear symmetric instead
@@ -84,12 +83,12 @@ def week_start(now: dt.datetime) -> dt.date:
     return day - dt.timedelta(days=day.weekday())
 
 
-def field_count(active: int) -> int:
-    return max(FIELD_MIN, min(FIELD_MAX, FIELD_PER_PLAYER * active))
-
-
 def home_count(active: int) -> int:
-    return max(HOMES_MIN, active + HOMES_SPARE)
+    return max(HOMES_MIN, min(HOMES_MAX, active + HOMES_SPARE))
+
+
+def field_count(active: int) -> int:
+    return FIELD_PER_HOME * home_count(active)
 
 
 def band_of(systems: int) -> int:
