@@ -490,10 +490,12 @@ game, and changing the generator would move every week dealt from now.
 
 ## A daily allowance of moves (proposed)
 
-**Proposed 2026-11-05, not built.** A brake on the Monday sweep that is a
-count, not a clock, and needs no notification: each UTC day of the week adds
-moves to a player's allowance, unused moves carry forward within the week, and
-a win posted with nothing left is not a move. Like everything else in the
+**Proposed 2026-11-05, revised 2026-12-01, not built.** A brake on the Monday
+sweep that is a count, not a clock, and needs no notification: each UTC day of
+the week adds moves to a player's allowance, unused moves carry forward within
+the week, and a win posted with nothing left is not a move. Taking a node and
+raising the bar on your own both spend one, so a player chooses between
+expanding and fortifying. Like everything else in the
 campaign it is derived in `fold`, never stored. The constraint it is built
 around: **a player must always be able to take the whole board in a week**,
 and **nobody should play a game that can't gain them anything without being
@@ -501,8 +503,9 @@ told first**.
 
 ### What the real weeks say
 
-All six weeks to date (2026-09-28 to 2026-11-02) were the minimum field, 12
-field nodes and 4 homes, with one or two names, replayed through `fold`:
+All ten weeks to date (2026-09-28 to the live week of 2026-11-30, counted
+2026-12-01) were the minimum field, 12 field nodes (4 homes; 5 in the 9 Nov
+week), with one or two names, replayed through `fold`:
 
 | Week | Names | Field moves (steals) | Moves per active day |
 |---|---|---|---|
@@ -511,33 +514,58 @@ field nodes and 4 homes, with one or two names, replayed through `fold`:
 | 12 Oct | 1 | 12 (0) | 2, 4, 6 |
 | 19 Oct | 1 | 10 (0) | 1, 5, 1, 3 |
 | 26 Oct | 2 | 12 (0) | 7, 5 |
-| 2 Nov | 2 | 15 (6) | 6, 2, 3; the other name 4 |
+| 2 Nov | 2 | 17 (6) | 6, 2, 3, 2; the other name 4 |
+| 9 Nov | 2 | 13 (2) | 3, 4, 4; the other name 1, 1 |
+| 16 Nov | 2 | 30 (18) | 3, 13, 3; the other name 1, 7, 3 |
+| 23 Nov | 2 | 44 (32) | 4, 3, 5, 3, 3, 1, 1; the other name 3, 11, 1, 5, 2, 2 |
+| 30 Nov (Mon–Tue) | 2 | 21 (9) | 14, 1; the other name 5, 1 |
 
-The board is cleared in bursts: two to four active days a week at five to
-seven moves each, never a little every day. Counting the real moves against a
-cap (first-order, ignoring knock-on): a cap reset each midnight refuses 39 of
-76 moves at 2 a day, 24 at 3, 13 at 4, and at 3 the 26 Oct week (7 then 5)
-ends on 6 nodes. **A per-day cap that resets is the wrong shape**: any number
-low enough to brake a Monday sweep stops a twice-a-week player clearing the
-board. A banked allowance at 3 a day refuses 17, every one in an early-week
-burst, and every week stays clearable by Sunday.
+The 2 Nov week was first counted on 2026-11-05, before its last two moves.
 
-Six weeks of essentially one player on the smallest field say what is
-comfortable for a solo clear, not how a contested week feels.
+Until mid-November the board was cleared in bursts: two to four active days a
+week at five to seven moves each, never a little every day. From 16 Nov the
+weeks were contested: steals became most of the moves, and a single day ran to
+11 to 14. Counting the real moves against a cap (first-order, ignoring
+knock-on): a cap reset each midnight refuses 99 of 186 moves at 2 a day, 66 at
+3, 45 at 4, and at 3 the 26 Oct week (7 then 5) ends on 6 nodes. **A per-day
+cap that resets is the wrong shape**: any number low enough to brake a Monday
+sweep stops a twice-a-week player clearing the board. A banked allowance at 3
+a day refuses 43, every one on a Monday to Wednesday (the 30 Nov Monday alone
+13 of them), and every week stays clearable by Sunday.
+
+The first six weeks were essentially one player clearing alone; the last four
+are two names trading nodes, still on the smallest field.
+
+**Charging for defence.** The same weeks hold 26 times a holder bettered their
+own score on a field node: 0 to 2 a week while one player cleared alone, then
+2, 10 and 3 in the three contested weeks. Counted as spends, banked and
+first-order as above:
+
+| Rate (banked) | Defence | Spends | Refused |
+|---|---|---|---|
+| 3 a day | free | 186 | 43 |
+| 4 a day | free | 186 | 24 |
+| 4 a day | spends one | 212 | 38 |
+
+So 4 a day with defence charged brakes about as hard as 3 a day with it free,
+but the extra cost lands on contested weeks, where the choice between taking
+and holding matters, and the whole board (12 of 28 a week) stays easily in
+reach.
 
 ### The rule
 
 - **The allowance is banked.** After day *d* of the week (Monday is day 1,
   UTC), a player has `rate × d` moves less those already made. A latecomer
   joining on Thursday has Monday's to Thursday's waiting.
-- **The rate scales with the field**: `ceil(field / 4)` a day, field nodes
-  only, so 3 on a 12-node field and 10 on a 40-node one (`FIELD_PER_PLAYER`
-  is 4). The whole board is in reach by Thursday, leaving Friday to Sunday for
-  retakes; the 2 Nov week needed six.
-- **What spends one: a field win that changes the holder**, of an empty node or
-  a held one. **What spends none**: a home claim (it is how you join);
-  bettering your own score on a node you hold (defence is always free); a loss;
-  a win that doesn't beat the holder (attempts are never punished).
+- **The rate scales with the field**: `ceil(field / 3)` a day, field nodes
+  only, so 4 on a 12-node field and 14 on a 40-node one. The whole board is in
+  reach by Wednesday, leaving the rest of the week for retakes and defence.
+- **Posting a better score on a field node spends one** (any win, on an empty
+  one), whoever held it before. **Nothing else does**: not a home claim (it is how you join), a
+  loss, a win that doesn't beat the best, or a tie.
+- **A defence with nothing left is an ordinary score.** It stands on the
+  leaderboard but doesn't move the bar, exactly as a win posted with nothing
+  left takes nothing.
 - **A move that counts only through the grace spends nothing.** The grace
   exists for a game already under way when its access went. That game can't
   be warned at Start, so spending an allowance it may not have would bring
@@ -566,10 +594,12 @@ it once:
 - **The node panel and game.html's note** on a field node that would be a
   move: "You can make this move (1 of 2 left today)". With none left:
   "You've used this week's moves so far. A win here won't count until
-  00:00 UTC (in 5 h 12 min)." A node you hold says that bettering it is
-  free.
+  00:00 UTC (in 5 h 12 min)." A node you hold says the same of bettering it:
+  "Beating your score here raises the bar (1 of 2 left today)", and with none
+  left, that it won't until 00:00 UTC.
 - **The game's Start confirm** (`campaign.confirm`, the one modal) asks when a
-  win would spend nothing because there is nothing to spend, as it does for
+  win would spend nothing because there is nothing to spend, on a node you
+  hold as on any other, as it does for
   `late-start`, and says when the next move arrives. With one move left it
   doesn't ask, but the modal-free path still shows the count in the side
   panel.
@@ -584,9 +614,13 @@ it once:
 
 ### Left to decide
 
-- **The rate.** `ceil(field / 4)` is fitted to one solo player on 12 nodes.
-  On a contested field the slack for retakes matters more. Playtest a
-  contested week before tuning.
+- **The rate.** `ceil(field / 3)` is measured on ten weeks of 12 nodes, four
+  of them contested by two names; the counts are first-order, and players
+  will play differently once moves cost something. Playtest a contested week
+  before tuning.
+- **A solo player polishing their own times** burns moves for no strategic
+  reason. Accepted as a choice they are told about at Start; revisit if it
+  shows up as complaints.
 - **Whether a home claim should start the bank.** As written, a latecomer has
   the whole week's allowance at once, so a Thursday joiner can sweep. The
   brake was aimed at the Monday sweep before anyone else had arrived, and a
