@@ -1151,8 +1151,8 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
 /* -- the weekly campaign (campaign.html) --------------------------------- */
 .campaign-status { margin: 0 0 1rem; color: var(--dim); }
 /* The week's best and the campaign picker, shown once a week has two campaigns. */
-.campaign-best { margin: 0 0 1.25rem; }
-.campaign-best .section-title { margin-top: 0; }
+.campaign-best { margin: 0 0 1rem; }
+.best-lead { color: var(--dim); }
 .campaign-picker { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 1rem; }
 .campaign-picker .btn { padding: 0.35rem 0.7rem; font-size: 0.65rem; }
 .campaign-map svg { display: block; width: 100%; height: auto; }
@@ -1360,20 +1360,25 @@ a.cal-day:hover { outline: 1px solid var(--cyan); }
 /* A native <details>, closed by default; the heading is its summary, with our
  * own marker since the browsers' differ. */
 .playstyle-panel { margin: 2.5rem 0 1.5rem; }
-.playstyle-panel > summary, .badges-fold > summary { cursor: pointer; list-style: none; }
+.playstyle-panel > summary, .badges-fold > summary, .best-fold > summary { cursor: pointer; list-style: none; }
 .playstyle-panel > summary::-webkit-details-marker,
-.badges-fold > summary::-webkit-details-marker { display: none; }
+.badges-fold > summary::-webkit-details-marker,
+.best-fold > summary::-webkit-details-marker { display: none; }
 .playstyle-panel > summary .section-title,
-.badges-fold > summary .section-title { display: inline; margin: 0; }
+.badges-fold > summary .section-title,
+.best-fold > summary .section-title { display: inline; margin: 0; }
 .playstyle-panel > summary .section-title::before,
-.badges-fold > summary .section-title::before {
+.badges-fold > summary .section-title::before,
+.best-fold > summary .section-title::before {
   content: "▸ ";
   display: inline-block;
   width: 1.2em;
 }
 .playstyle-panel[open] > summary .section-title::before,
-.badges-fold[open] > summary .section-title::before { content: "▾ "; }
-.playstyle-panel[open] > summary, .badges-fold[open] > summary { margin-bottom: 0.6rem; }
+.badges-fold[open] > summary .section-title::before,
+.best-fold[open] > summary .section-title::before { content: "▾ "; }
+.playstyle-panel[open] > summary, .badges-fold[open] > summary,
+.best-fold[open] > summary { margin-bottom: 0.6rem; }
 .playstyle-note { margin: 0 0 0.8rem; color: var(--dim); }
 .playstyle-wrap { overflow-x: auto; margin: 0 0 2rem; }
 .playstyle {

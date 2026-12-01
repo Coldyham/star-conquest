@@ -242,8 +242,15 @@ function drawBest() {
   const maps = graph.nodes.length;
   const rows = week_.best.standings;
   const top = rows.slice(0, 5);
-  clear(bestBox).append(
-    el("h2", { class: "section-title", text: current ? "The week's best so far" : "The week's best" }),
+  const lead = rows[0] ? ` · ${rows[0].name}, best on ${rows[0].nodes} of ${maps}` : "";
+  // Collapsed until asked for, so the map stays near the top; the minute's
+  // redraw keeps it as the viewer left it.
+  const open = bestBox.querySelector("details")?.open ? "" : null;
+  clear(bestBox).append(el("details", { class: "best-fold", open }, [
+    el("summary", {}, [
+      el("h2", { class: "section-title", text: current ? "The week's best so far" : "The week's best" }),
+      el("span", { class: "best-lead", text: lead }),
+    ]),
     el("p", { class: "dim", text: `The best score on each of the week's ${maps} maps, whatever campaign it was posted in.` }),
     rows.length
       ? el("div", { class: "tally" }, top.map((row) => el("div", { class: "tally-row" }, [
@@ -252,7 +259,7 @@ function drawBest() {
       ])))
       : el("p", { class: "empty", text: "Nobody has posted on this week's maps yet." }),
     ...(rows.length > top.length ? [el("p", { class: "dim", text: `…and ${rows.length - top.length} more.` })] : []),
-  );
+  ]));
 }
 
 /** One button per campaign this week, yours marked; hidden while there is only one. */

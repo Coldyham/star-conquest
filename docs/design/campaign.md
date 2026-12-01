@@ -761,8 +761,9 @@ it; then nodes per player, ranked by count and then by who reached it first.
 Anyone counts, seated or not (decided 2026-12-01): it is almost always someone
 who was playing anyway, and if not, that is worth knowing. It reads the same
 rows as the campaign (`campaign_scores`: counted, hand-played), so it needs no
-query of its own. The page shows the top five above the picker once a week has
-two campaigns, "so far" while the week is live.
+query of its own. The page shows it above the picker once a week has two
+campaigns, folded shut with the leader in its heading ("so far" while the week
+is live); opened, the top five.
 
 It is a different contest from the campaign. It ignores reach, so it rewards
 playing every node's map well rather than holding ground, as crowns do. That is
