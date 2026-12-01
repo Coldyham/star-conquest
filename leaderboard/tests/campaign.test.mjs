@@ -5,7 +5,7 @@ import test from "node:test";
 
 import {
   attemptLines, attemptStatus, campaignMark, canAttempt, fieldCounts, fold, GRACE_MS, nodeRadius, nodeRef, nodeTitle,
-  playerHue, waitLabel,
+  foldWeek, playerHue, seatings, stateFor, waitLabel, weekBest,
   weekHistory, weekQueries,
 } from "../js/campaign.mjs";
 
@@ -357,4 +357,81 @@ test("the territory chart counts field nodes per player, in the order asked", ()
   assert.deepEqual(bands[0].counts, [0, 0, 0, 0, 1, 2]);   // homes don't count
   assert.deepEqual(bands[1].counts, [0, 1, 2, 2, 2, 1]);
   assert.equal(bands[0].name, "bo");                       // the latest spelling
+});
+
+test("a full campaign opens another on the same graph, seated by home claim", () => {
+  const scores = [
+    win("ann", 10, 40), win("bo", 11, 40),       // campaign 0 is full
+    win("cy", 10, 30),                           // opens campaign 1
+    win("ann", 11, 20),                          // ann has a home: nothing
+    win("di", 10, 35),                           // 10 is taken in campaign 1
+    win("di", 11, 35),
+    win("ed", 10, 50),                           // campaign 1 full: opens campaign 2
+  ];
+  const { seat, count } = seatings(graph, scores);
+  assert.deepEqual(Object.fromEntries(seat), { ann: 0, bo: 0, cy: 1, di: 1, ed: 2 });
+  assert.equal(count, 3);
+  const week = foldWeek(graph, scores);
+  assert.equal(week.campaigns.length, 3);
+  assert.equal(holder(week.campaigns[1], 10), "cy");
+  assert.equal(holder(week.campaigns[1], 11), "di");
+  assert.equal(week.open, 2);
+});
+
+test("a campaign folds only its own players, so a record elsewhere takes nothing", () => {
+  const scores = [
+    win("ann", 10, 40), win("bo", 11, 40), win("ann", 0, 30),
+    win("cy", 10, 30), win("cy", 0, 10),
+  ];
+  const week = foldWeek(graph, scores);
+  assert.equal(holder(week.campaigns[0], 0), "ann");   // cy's better score is in campaign 1
+  assert.equal(holder(week.campaigns[1], 0), "cy");
+  assert.deepEqual(week.campaigns[0].standings.map((r) => r.name), ["ann", "bo"]);
+  assert.deepEqual(week.campaigns[1].standings.map((r) => r.name), ["cy"]);
+});
+
+test("a home won before you were seated never counts in your campaign", () => {
+  // di's win on 10 was refused (taken in campaign 0); di is seated on 11.
+  const scores = [win("ann", 10, 40), win("di", 10, 30), win("di", 11, 30)];
+  const week = foldWeek(graph, scores);
+  assert.equal(week.seat.get("di"), 0);
+  assert.equal(holder(week.campaigns[0], 10), "ann");
+  assert.equal(week.campaigns[0].homes.get("di"), 11);
+});
+
+test("one campaign folds exactly as fold does", () => {
+  const scores = [...walled(), win("bo", 2, 20, 1), win("bo", 1, 10)];
+  const week = foldWeek(graph, scores);
+  assert.equal(week.campaigns.length, 1);
+  assert.deepEqual(week.campaigns[0], fold(graph, scores));
+  assert.deepEqual(foldWeek(graph, []).campaigns, [fold(graph, [])]);
+});
+
+test("someone unseated is asked about the campaign a home win would seat them in", () => {
+  const scores = [win("ann", 10, 40), win("bo", 11, 40)];
+  const week = foldWeek(graph, scores);
+  assert.equal(attemptStatus(graph, stateFor(graph, week, "cy"), 10, "cy").why, "home-open");
+  assert.equal(attemptStatus(graph, stateFor(graph, week, "ann"), 10, "ann").why, "own-home");
+  const seated = foldWeek(graph, [win("ann", 10, 40)]);
+  assert.equal(attemptStatus(graph, stateFor(graph, seated, "ann"), 11, "ann").why, "has-home");
+  assert.equal(attemptStatus(graph, stateFor(graph, seated, "cy"), 10, "cy").why, "home-taken");
+});
+
+test("the week's best is the best score on each map, whoever posted it", () => {
+  const scores = [
+    win("ann", 10, 40), win("ann", 0, 30), win("ann", 1, 30),
+    win("zed", 1, 20),               // no home anywhere: still counts here
+    win("ann", 1, 20),               // a tie: zed keeps it
+    win("bo", 2, 25),
+  ];
+  const best = weekBest(graph, scores);
+  assert.equal(best.holders.get(1).name, "zed");
+  assert.deepEqual(best.standings.map((r) => [r.name, r.nodes]), [["ann", 2], ["zed", 1], ["bo", 1]]);
+  assert.deepEqual(foldWeek(graph, scores).best, best);
+});
+
+test("the week's best moves a node from one player to another", () => {
+  const best = weekBest(graph, [win("ann", 0, 30), win("bo", 0, 20), win("ann", 0, 25)]);
+  assert.equal(best.holders.get(0).name, "bo");
+  assert.deepEqual(best.standings.map((r) => [r.name, r.nodes]), [["bo", 1]]);
 });

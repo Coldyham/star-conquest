@@ -176,6 +176,106 @@ export function fold(graph, scores, { onMove = null } = {}) {
 }
 
 /**
+ * Which campaign each player is seated in: `{seat: Map<playerKey, index>,
+ * claims: Map<playerKey, score_id>, count}`, from the week's home wins in
+ * posting order. Every campaign is the same stored graph; campaign 0 fills
+ * first, and once every home in the newest is taken, the next home win opens
+ * another. A player gets one home a week, so a later home win from someone
+ * seated is nothing. `count` is how many campaigns have a player.
+ */
+export function seatings(graph, scores) {
+  const homes = new Set(graph.nodes.filter((n) => n.kind === "home").map((n) => n.id));
+  const seat = new Map();
+  const claims = new Map();
+  let open = 0;
+  let taken = new Set();
+  for (const score of inOrder(scores)) {
+    if (!homes.has(score.node_id)) continue;
+    const key = keyOf(score.user_name);
+    if (seat.has(key)) continue;
+    if (taken.size === homes.size) { open += 1; taken = new Set(); }
+    if (taken.has(score.node_id)) continue;
+    taken.add(score.node_id);
+    seat.set(key, open);
+    claims.set(key, score.score_id);
+  }
+  return { seat, claims, count: seat.size ? open + 1 : 0 };
+}
+
+/**
+ * The whole week: every campaign folded from its own players' scores, and the
+ * week's best over every score on the week's maps.
+ *
+ * @returns {campaigns: [fold's state], scores: [each campaign's scores, as its
+ *           fold read them], seat: Map<playerKey, index>, open: the index a
+ *           home win from someone unseated would join, best: weekBest's answer}
+ *
+ * A campaign's fold sees its players' field scores and each player's one home
+ * claim, so a home they won earlier, while another campaign's home was free or
+ * taken, never counts there. With one campaign this is `fold` exactly.
+ */
+export function foldWeek(graph, scores, options = {}) {
+  const { seat, claims, count } = seatings(graph, scores);
+  const kind = new Map(graph.nodes.map((node) => [node.id, node.kind]));
+  const theirs = Array.from({ length: Math.max(1, count) }, () => []);
+  for (const score of scores) {
+    const key = keyOf(score.user_name);
+    if (!seat.has(key)) continue;
+    if (kind.get(score.node_id) === "home" && claims.get(key) !== score.score_id) continue;
+    theirs[seat.get(key)].push(score);
+  }
+  const campaigns = theirs.map((mine) => fold(graph, mine, options));
+  const homes = graph.nodes.filter((n) => n.kind === "home").length;
+  const last = campaigns.length - 1;
+  const open = campaigns[last].homes.size < homes ? last : last + 1;
+  return { campaigns, scores: theirs, seat, open, best: weekBest(graph, scores) };
+}
+
+/**
+ * The campaign `name` plays in, as fold's state: their own, or for someone
+ * with no home yet the one a home win would seat them in (empty when that
+ * win would open a new one).
+ */
+export function stateFor(graph, week, name) {
+  const index = week.seat.get(keyOf(name)) ?? week.open;
+  return week.campaigns[index] ?? fold(graph, []);
+}
+
+/**
+ * Who had the best score on the most of the week's maps, whatever campaign
+ * they played in or whether they played in one at all: per node (homes
+ * included), the best score posted, a tie going to the earlier, as the crowns
+ * credit it. `{holders: Map<nodeId, {key, name, turns, lost, since}>,
+ * standings: [{key, name, nodes}]}`, ranked by nodes, then who reached that
+ * count first.
+ */
+export function weekBest(graph, scores) {
+  const ids = new Set(graph.nodes.map((node) => node.id));
+  const holders = new Map();
+  const counts = new Map();
+  const reached = new Map();
+  const names = new Map();
+  for (const score of inOrder(scores)) {
+    if (!ids.has(score.node_id)) continue;
+    const key = keyOf(score.user_name);
+    const at = Date.parse(score.submitted_at);
+    const held = holders.get(score.node_id);
+    if (held && compareScores(score, held) >= 0) continue;
+    names.set(key, score.user_name);
+    holders.set(score.node_id, { key, name: score.user_name, turns: score.turns, lost: score.lost, since: at });
+    if (held?.key === key) continue;
+    counts.set(key, (counts.get(key) || 0) + 1);
+    reached.set(key, at);
+    if (held) counts.set(held.key, counts.get(held.key) - 1);
+  }
+  const standings = [...counts]
+    .filter(([, nodes]) => nodes > 0)
+    .map(([key, nodes]) => ({ key, name: names.get(key), nodes }))
+    .sort((a, b) => b.nodes - a.nodes || reached.get(a.key) - reached.get(b.key) || a.name.localeCompare(b.name));
+  return { holders, standings };
+}
+
+/**
  * The week move by move, for the page's replay: one frame per capture, each
  * `{move, holders}` with `holders` the map as it stood just after that move.
  * Derived from the same fold, so the replay can never disagree with the map,

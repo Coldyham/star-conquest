@@ -1,5 +1,5 @@
 import { configured, eq, select } from "./api.mjs";
-import { attemptLines, attemptStatus, campaignMark, fold, weekQueries } from "./campaign.mjs";
+import { attemptLines, attemptStatus, campaignMark, foldWeek, stateFor, weekQueries } from "./campaign.mjs";
 import { GAME_URL } from "./config.mjs";
 import { weekStart } from "./crowns.mjs";
 import { dailyMark, dayParam, parNote } from "./daily.mjs";
@@ -263,7 +263,7 @@ async function campaignNote(entry, campaign) {
     const [weeks, posted] = await Promise.all([select(reads.graph), select(reads.scores)]);
     if (!weeks.length) return null;
     const graph = weeks[0].graph;
-    const status = attemptStatus(graph, fold(graph, posted), entry.node_id, name);
+    const status = attemptStatus(graph, stateFor(graph, foldWeek(graph, posted), name), entry.node_id, name);
     return el("div", { class: "campaign-note" }, [
       el("p", { class: "campaign-note-title", text: campaign.label }),
       ...attemptLines(status).map(({ tone, text }) => el("p", { class: tone, text })),
