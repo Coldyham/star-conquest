@@ -53,7 +53,8 @@ campaign fleets proposal (decided against). Split out of
   first win from a player without one and can't be taken; a field node falls
   to a win posted while holding a neighbour (or within `GRACE_MS` of losing
   one, or the node itself), and a held one only to a strictly better score; see "The grace
-  period" in this file. A bad week is remade by deleting its row
+  period" in this file. An exact tie gives passage through the node instead
+  (see "Passage: a tie lets you through"). A bad week is remade by deleting its row
   (`tools/admin.py delete-campaign`, audited with the old graph) and letting
   the worker run again; scores already posted on its nodes stay on their maps
   but stop counting toward the week. The Advanced slider ranges live in `settings` (`ADV_*`) for
@@ -380,6 +381,77 @@ The game and the board are one site, so the game can ask before it plays.
 - **A stage graph was tried first and dropped**: the run's `stagegraph.mjs`
   boxes in a grid read as a different thing from the board's map; a node should
   look the same wherever it is shown.
+
+## Passage: a tie lets you through
+
+**Built 2026-12-01.** A win that exactly matches a field node's holder, the
+same turns *and* the same lost, posted with access, leaves the node theirs but
+gives the matcher *passage*: they may move on from it as if they held it.
+
+### Why
+
+The campaign could be dominated two ways: by speed (a Monday sweep before
+anyone else arrives, which "A daily allowance of moves" is aimed at) and by
+lockout. Lockout is the worse one. A home has one lane, so a par-tight score on
+its edge node walls a newcomer in for the week, and a cut node does the same to
+whatever lies behind it. Beating a score can be impossible when the holder
+found the best line; matching it never is, since the same orders replay to the
+same result. So a tie guarantees no score can shut anybody out, while taking
+the node still needs a better one. The holder's answer is to play better, not
+to have posted first.
+
+### The rule
+
+- **Derived in `fold`, like everything else.** `fold` keeps each player's best
+  win posted with access per node, and `passage` (`Map<nodeId, Map<key, {key,
+  name, since}>>`) is everyone whose best equals the holder's by
+  `compareScores` exactly. `heldSince` counts passage as holding, so access,
+  the grace and `attemptStatus` all read it without a rule of their own.
+- **A full match, not turns alone.** Turns alone was measured too (below) and
+  is easier, but the lost count is part of the score everywhere else; a tie is
+  what `compareScores` calls a tie.
+- **The tie needs access**, as a move does: a player with no way to the node
+  gets nothing from matching it.
+- **Raising the bar ends it.** When the holder betters their score, or someone
+  takes the node with a better one, every passage that no longer ties goes,
+  stamped in `lostAt` at that moment, so the grace covers a game already under
+  way through it exactly as it covers a lost neighbour. Match the new bar to
+  get it back.
+- **A tie is not a move.** It changes no holder, makes no capture and no
+  replay frame, and would spend nothing under the proposed allowance.
+- **`attemptStatus` says `passage`** on the tied node itself (`can`, since a
+  better score still takes it), and `adjacent` on its neighbours.
+
+### No past week moves
+
+All ten weeks to date (2026-09-28 to 2026-11-30) fold identically under the new
+rule: same captures, holders and standings. Ties happened only from
+2026-11-16 (14 exact, 26 on turns alone, between the two names playing then),
+and every one was on a node whose neighbours the matcher could already reach.
+So there is no version flag in the week's graph: the rule is simply on for
+every week. The live week at the change gained passage (a dot) but no move.
+
+### On the map
+
+- **A dot per player with passage**, in their colour (`playerHue`), in an arc
+  centred over the node (`campaignmap.dotSpots`, `node.dots`). Any number fits:
+  the arc widens. `PAD` grew from 40 to 48 so the biggest node's dots stay in
+  the frame.
+- **The live map only.** The replay's frames are captures and a tie makes none,
+  so a scrubbed map draws no dots rather than wrong ones.
+- **The node panel** names the matchers, and `attemptLines` tells a matcher
+  they can move on from it but it stays the holder's.
+- **The game's win screen** draws the neighbourhood after a tie too
+  (`campaign.graph` takes `passage` as it takes `own`), with the dots
+  (`/api/campaign`'s `around` sends `passage` per node; `Near.dots`), so a
+  tie never reads as a wasted win.
+- Two near-identical hues are still possible (`playerHue`; `open.md`), as
+  they are for holders.
+
+### What stays as it was
+
+Big maps on cut nodes (`cut_nodes`) are kept: a tie on one is still a hard
+game, and changing the generator would move every week dealt from now.
 
 ## A daily allowance of moves (proposed)
 

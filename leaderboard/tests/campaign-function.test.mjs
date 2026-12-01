@@ -70,12 +70,23 @@ test("the answer carries the node's neighbourhood, each as a game started there 
   assert.deepEqual([here.r, here.text, one.text], [nodeRadius(12), "12", "?"]);
   assert.deepEqual([one.status.why, one.status.can, one.holder], ["adjacent", true, null]);
   assert.equal(home.status.why, "own-home");
+  assert.deepEqual(here.passage, []);
   assert.deepEqual([one.x, one.y], [10, 5]);
   assert.deepEqual(one.settings, graph.nodes[1].settings);   // what a press there plays
   assert.deepEqual(around.lanes, [[0, 1], [10, 0]]);
   // From node 1 only node 0 is a neighbour, and the home's lane isn't among them.
   const far = answer(placed, scores, placed.nodes[1], "ann", T0 + 30 * MIN).around;
   assert.deepEqual([far.nodes.map((n) => n.id), far.lanes], [[1, 0], [[0, 1]]]);
+});
+
+test("a tie on the node sends who has passage, each with their colour", () => {
+  const two = { ...graph, nodes: [...graph.nodes, { id: 11, kind: "home", settings: {} }], lanes: [...graph.lanes, [11, 0]] };
+  const scores = [at(0, "ann", 10, 40), at(20, "ann", 0, 30, 2), at(40, "Bo", 11, 40), at(80, "Bo", 0, 30, 2)];
+  const reply = answer(two, scores, two.nodes[0], "bo", T0 + 90 * MIN);
+  assert.deepEqual(reply.holder, { name: "ann", turns: 30, lost: 2 });
+  assert.equal(reply.status.why, "passage");
+  assert.deepEqual(reply.around.nodes[0].passage, [{ name: "Bo", hue: playerHue("Bo") }]);
+  assert.equal(reply.around.nodes.find((n) => n.id === 1).status.why, "adjacent");
 });
 
 test("the handler finds this week's node and answers for the name given", async () => {

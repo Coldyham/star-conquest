@@ -55,6 +55,57 @@ test("taking a held node needs a strictly better score, so a tie defends", () =>
   assert.equal(holder(fold(graph, [...scores, win("bo", 0, 30, 1)]), 0), "bo");
 });
 
+// ann walls bo in: bo's home 11 has one way out, node 2, held at 20 turns, 1 lost.
+const walled = () => [win("ann", 10, 40), win("ann", 0, 30), win("ann", 1, 30), win("ann", 2, 20, 1), win("bo", 11, 40)];
+
+test("an exact tie gives passage: the node stays theirs, but the matcher moves on from it", () => {
+  const tied = [...walled(), win("bo", 2, 20, 1)];
+  const state = fold(graph, tied);
+  assert.equal(holder(state, 2), "ann");
+  assert.deepEqual([...state.passage.get(2).keys()], ["bo"]);
+  assert.equal(attemptStatus(graph, state, 2, "bo").why, "passage");
+  assert.ok(attemptStatus(graph, state, 2, "bo").can);  // a better score there still takes it
+  assert.equal(attemptStatus(graph, state, 1, "bo").why, "adjacent");
+  assert.equal(holder(fold(graph, [...tied, win("bo", 1, 25)]), 1), "bo");
+  // Without the tie, node 1 is out of reach.
+  assert.equal(holder(fold(graph, [...walled(), win("bo", 1, 25)]), 1), "ann");
+  assert.equal(attemptStatus(graph, fold(graph, walled()), 1, "bo").why, "not-adjacent");
+});
+
+test("passage needs the turns and the losses both, and access to post the tie", () => {
+  assert.equal(fold(graph, [...walled(), win("bo", 2, 20, 2)]).passage.has(2), false);
+  assert.equal(fold(graph, [...walled(), win("bo", 2, 21, 1)]).passage.has(2), false);
+  // cy has no home, so no access to node 2, and a tie there is no passage.
+  assert.equal(fold(graph, [...walled(), win("cy", 2, 20, 1)]).passage.has(2), false);
+});
+
+test("the holder bettering their score ends passage, and the grace runs from then", () => {
+  const raised = [...walled(), win("bo", 2, 20, 1), win("ann", 2, 19, 1)];
+  const state = fold(graph, raised);
+  assert.equal(state.passage.has(2), false);
+  assert.equal(state.lostAt.get("bo|2"), Date.parse(raised.at(-1).submitted_at));
+  // Two hours on, past the grace, a win beside it is no longer a move.
+  assert.equal(holder(fold(graph, [...raised, win("bo", 1, 25)]), 1), "ann");
+  // Matching the new bar gives it back.
+  assert.ok(fold(graph, [...raised, win("bo", 2, 19, 1)]).passage.get(2).has("bo"));
+});
+
+test("passage goes with the holder: a new holder's score is a new bar", () => {
+  const taken = fold(graph, [...walled(), win("bo", 2, 20, 1), win("bo", 2, 18)]);
+  assert.equal(holder(taken, 2), "bo");
+  assert.equal(taken.passage.has(2), false);
+  assert.equal(taken.lostAt.has("bo|2"), false);   // bo didn't lose a way in; they took the node
+});
+
+test("a tie is not a move, and says so in the node's lines", () => {
+  const state = fold(graph, [...walled(), win("bo", 2, 20, 1)]);
+  assert.deepEqual(state.captures.map((c) => c.nodeId), [10, 0, 1, 2, 11]);
+  assert.equal(state.standings.find((row) => row.key === "bo").fields, 0);
+  const lines = attemptLines(attemptStatus(graph, state, 2, "bo")).map((line) => line.text);
+  assert.match(lines[0], /matched ann here, so you can move on from it/);
+  assert.match(lines[1], /Beat 20 turns · 1 lost to take it/);
+});
+
 test("bettering your own node raises the bar an attacker must clear", () => {
   const base = [win("ann", 10, 40), win("ann", 0, 30), win("ann", 1, 30),
     win("bo", 11, 40), win("bo", 2, 30)];

@@ -5,16 +5,18 @@
 // `css/campaignmap.css`, which both pages load. It decides nothing: it is
 // handed the nodes at their map positions and the lanes between them.
 //
-// A view is `{nodes: [{key, x, y, r, hue, kind, text, aria, title?, marks?}],
+// A view is `{nodes: [{key, x, y, r, hue, kind, text, aria, title?, marks?, dots?}],
 // lanes: [[key, key]]}`. `hue` is the holder's (`campaign.playerHue`), null for
 // nobody; `r` the circle's radius (`campaign.nodeRadius`); `text` what is
 // written in it. Marks become classes on the node: `open` (a win there would
 // be a move), `selected`, `moved` (a gold ring: the replay's last move, or the
-// node the game just took).
+// node the game just took). `dots` are hues: a small dot in each colour round
+// the outside, in an arc centred over its top, for each other player with passage
+// through the node (a tie with its holder; `campaign.fold`).
 
 const SVG = "http://www.w3.org/2000/svg";
-/** Page units around the outermost node. */
-export const PAD = 40;
+/** Page units around the outermost node: room for the biggest node's passage dots. */
+export const PAD = 48;
 
 /** A node's fill: its holder's colour, or the unclaimed grey. */
 export const fillFor = (hue) => (hue === null || hue === undefined ? "#3a3f55" : `hsl(${hue} 70% 58%)`);
@@ -32,6 +34,20 @@ export function frame(nodes, pad = PAD) {
   const x0 = Math.min(...xs) - pad;
   const y0 = Math.min(...ys) - pad;
   return [x0, y0, Math.max(...xs) - x0 + pad, Math.max(...ys) - y0 + pad];
+}
+
+/** Gap between a node's edge and its dots' centres, and a dot's radius, in page units. */
+const DOT_OUT = 14;
+const DOT_R = 6;
+
+/** Where the dots for `count` players sit round a node: `[{x, y}]`, an arc centred over its top. */
+export function dotSpots(node, count) {
+  const ring = node.r + DOT_OUT;
+  const step = (DOT_R * 2.6) / ring;
+  return Array.from({ length: count }, (_, i) => {
+    const angle = -Math.PI / 2 + (i - (count - 1) / 2) * step;
+    return { x: node.x + ring * Math.cos(angle), y: node.y + ring * Math.sin(angle) };
+  });
 }
 
 function svg(tag, attrs = {}, children = []) {
@@ -56,6 +72,8 @@ export function drawCampaignMap(box, view, { onPress = null, label = "", pad = P
       svg("circle", { class: "ring", cx: node.x, cy: node.y, r: node.r + 6 }),
       svg("circle", { class: "body", cx: node.x, cy: node.y, r: node.r, fill: fillFor(node.hue) }),
       svg("text", { x: node.x, y: node.y }, [document.createTextNode(node.text)]),
+      ...dotSpots(node, (node.dots || []).length).map(({ x, y }, i) =>
+        svg("circle", { class: "dot", cx: x, cy: y, r: DOT_R, fill: fillFor(node.dots[i]) })),
       ...(node.title ? [svg("title", {}, [document.createTextNode(node.title)])] : []),
     ]);
     if (onPress) {
