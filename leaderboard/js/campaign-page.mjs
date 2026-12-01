@@ -56,6 +56,15 @@ const live = () => pos === frames.length;
 const myCampaign = () => week_.seat.get(keyOf(me)) ?? week_.open;
 const showingMine = () => shown === myCampaign();
 const campaignName = (index) => `Campaign ${index + 1}`;
+// How the campaign works: open on a first visit, folded shut after that.
+const INTRO_KEY = "campaign.introSeen";
+function foldIntro() {
+  try {
+    if (localStorage.getItem(INTRO_KEY)) return;
+    document.getElementById("intro").open = true;
+    localStorage.setItem(INTRO_KEY, "1");
+  } catch { /* storage blocked: it stays shut, one press away */ }
+}
 // The territory chart's x-axis, "time" or "move": a per-viewer preference.
 const AXIS_KEY = "campaign.chartAxis";
 let axis = (() => {
@@ -605,6 +614,7 @@ async function fetchWeek() {
 
 async function load() {
   mountNav();
+  foldIntro();
   drawWeeks();
   if (!configured()) {
     showError(mapBox, "This leaderboard isn't connected to its database yet — see leaderboard/README.md.");
