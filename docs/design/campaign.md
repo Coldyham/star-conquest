@@ -719,6 +719,11 @@ Parallel campaigns answer it.
   someone else's campaign, the node card says which one your moves count in,
   and no node is ringed. With one campaign the picker and the week's best are
   hidden and the page is as it was.
+- **A full week still opens on the full campaign**, for a viewer with no home
+  (or no remembered name): an empty map shows nothing happening. The picker then
+  also lists the next campaign as "Campaign N · new" (`offersNew`), the status
+  line says every home is taken and a home win starts it, and picking it shows
+  the empty map with every home ringed. Only a live week offers one.
 
 **The catch is a lonely campaign.** The first player to spill over is alone in
 campaign 2 and takes nodes unopposed until someone else joins. A campaign that

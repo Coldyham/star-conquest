@@ -56,6 +56,13 @@ const live = () => pos === frames.length;
 const myCampaign = () => week_.seat.get(keyOf(me)) ?? week_.open;
 const showingMine = () => shown === myCampaign();
 const campaignName = (index) => `Campaign ${index + 1}`;
+/**
+ * Every home is taken and `me` has none: the picker offers the next campaign,
+ * empty, which their home win would open. Only a live week has one.
+ */
+const offersNew = () => current && !week_.seat.has(keyOf(me)) && week_.open === week_.campaigns.length;
+/** The campaigns the picker lists: the week's, plus the new one when offered. */
+const pickable = () => week_.campaigns.length + (offersNew() ? 1 : 0);
 // How the campaign works: open on a first visit, folded shut after that.
 const INTRO_KEY = "campaign.introSeen";
 function foldIntro() {
@@ -133,14 +140,14 @@ function drawMap() {
 /** Why `me` can or can't move on the selected node, and when, in a line or two. */
 function attemptNote(node) {
   if (!current || !live()) return [];
-  if (!showingMine()) {
+  if (me && !showingMine()) {
     const seated = week_.seat.has(keyOf(me));
     const text = seated
       ? `You're in ${campaignName(myCampaign())}. A win counts as a move only there.`
       : myCampaign() < week_.campaigns.length
         ? `A home win would seat you in ${campaignName(myCampaign())}, not this one.`
-        : "This campaign is full. A home win would open a new one.";
-    return me ? [el("p", { class: "cannot", text })] : [];
+        : `Every home here is taken. A home win would start ${campaignName(myCampaign())}.`;
+    return [el("p", { class: "cannot", text })];
   }
   const now = Date.now();
   return attemptLines(attemptStatus(graph, state, node.id, me, now), { now })
@@ -271,16 +278,21 @@ function drawBest() {
   ]));
 }
 
-/** One button per campaign this week, yours marked; hidden while there is only one. */
+/**
+ * One button per campaign this week, yours marked, and the new one when
+ * offered; hidden while there is only one to pick.
+ */
 function drawCampaigns() {
-  const count = week_.campaigns.length;
-  campaignsNav.hidden = count < 2;
+  campaignsNav.hidden = pickable() < 2;
   if (campaignsNav.hidden) return;
   const seated = week_.seat.get(keyOf(me));
-  clear(campaignsNav).append(...week_.campaigns.map((campaign, index) => {
-    const players = campaign.homes.size;
-    const label = `${campaignName(index)} · ${players} ${players === 1 ? "player" : "players"}` +
-      (index === seated ? " · yours" : "");
+  const shownList = offersNew() ? [...week_.campaigns, null] : week_.campaigns;
+  clear(campaignsNav).append(...shownList.map((campaign, index) => {
+    const players = campaign ? campaign.homes.size : 0;
+    const label = campaign
+      ? `${campaignName(index)} · ${players} ${players === 1 ? "player" : "players"}` +
+        (index === seated ? " · yours" : "")
+      : `${campaignName(index)} · new`;
     const button = el("button", {
       type: "button", class: `btn${index === shown ? "" : " ghost"}`, "aria-pressed": String(index === shown), text: label,
     });
@@ -292,13 +304,13 @@ function drawCampaigns() {
 /** Put campaign `index` on screen: its map, replay, standings and moves. */
 function showCampaign(index, { keepPos = false } = {}) {
   const wasLive = live();
-  shown = Math.max(0, Math.min(index, week_.campaigns.length - 1));
+  shown = Math.max(0, Math.min(index, pickable() - 1));
   state = week_.campaigns[shown] ?? fold(graph, []);
   frames = weekHistory(graph, week_.scores[shown] ?? []);
   stopPlaying();
   pos = keepPos && !wasLive ? Math.min(pos, frames.length) : frames.length;
   const url = new URL(location.href);
-  if (week_.campaigns.length > 1) url.searchParams.set("campaign", String(shown + 1));
+  if (pickable() > 1) url.searchParams.set("campaign", String(shown + 1));
   else url.searchParams.delete("campaign");
   history.replaceState(null, "", url);
   redraw();
@@ -310,7 +322,15 @@ function drawStatus() {
   const left = Math.max(0, weekAfter(week).getTime() - nowMs);
   const days = Math.floor(left / 86400000);
   const hours = Math.floor((left % 86400000) / 3600000);
-  statusLine.textContent = `Ends in ${days ? `${days}d ` : ""}${hours}h. Dashed cyan rings are nodes you can attempt.`;
+  const ends = `Ends in ${days ? `${days}d ` : ""}${hours}h.`;
+  if (offersNew() && shown < week_.campaigns.length) {
+    statusLine.textContent = `${ends} Every home here is taken: win any home to start ` +
+      `${campaignName(week_.campaigns.length)}, a fresh map with its own winner.`;
+  } else if (offersNew()) {
+    statusLine.textContent = `${ends} A fresh campaign on the same map: win any home to start it.`;
+  } else {
+    statusLine.textContent = `${ends} Dashed cyan rings are nodes you can attempt.`;
+  }
 }
 
 const nodeOf = (nodeId) => graph.nodes.find((n) => n.id === nodeId) ?? { id: nodeId };
