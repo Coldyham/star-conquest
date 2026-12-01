@@ -691,6 +691,11 @@ proposed answer.
   full (every home taken; at most 12), the first win on any home opens graph 2,
   and so on. Posting order decides it, like everything else
   in `fold`.
+- **One public home per player per week.** A player with a home in any public
+  graph is refused another (`has-home`, as today), so a second home win never
+  opens or joins a later graph. Without this, a player could join a later graph
+  just to farm an empty field, and their scores would count twice. Whether a
+  friends' graph is exempt is left to decide (below).
 - **Each graph folds only its members' scores.** A field score counts in the
   poster's own graph and nowhere else, so a record set in graph 2 never takes a
   node from its holder in graph 1. Captures, grace, passage and (if built) the
@@ -744,7 +749,10 @@ graph and the thing that compares friends' graphs with the public ones.
 
 - **One home per week across every graph, or one public and one friends'?**
   One keeps the week's best simple (nobody's score is in two graphs). Two lets
-  someone play their friends without leaving the public campaign.
+  someone play their friends without leaving the public campaign. Then a field
+  score counts in both their graphs. A home claim carrying a group id is never
+  a public claim, and an untagged one never joins a group, so the two homes
+  stay separate. Either way, one home per group.
 - **Who counts in the week's best**: only players with a home in some graph,
   or anyone who posted on a node's map. The maps are playable by anyone who has
   the link; only the replays are embargoed.
