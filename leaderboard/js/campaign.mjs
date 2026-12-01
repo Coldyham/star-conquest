@@ -19,6 +19,11 @@
 //   unheld node falls to any such win; a held one only to a strictly better
 //   result (fewer turns, then fewer lost), so a tie defends. The holder
 //   bettering their own score raises the bar.
+// - A tie gives *passage*: a win that exactly matches the holder's turns and
+//   lost, posted with access, leaves the node theirs but lets the matcher move
+//   on from it as if they held it. A tie is always possible where a better
+//   score may not be, so no score can wall a player in. The holder bettering
+//   their score ends it, and that loss starts the grace like any other.
 // - Anything else is still an ordinary leaderboard score. It just isn't a move.
 //
 // No DOM and no fetch, so tests/ and the game's endpoint
@@ -66,6 +71,7 @@ function inOrder(scores) {
  * Replay a week.
  *
  * @returns {holders: Map<nodeId, {key, name, turns, lost, since}>,
+ *           passage: Map<nodeId, Map<playerKey, {key, name, since}>> (a tie with the holder),
  *           homes: Map<playerKey, nodeId>, captures: [{nodeId, taker, from, turns, lost, at}],
  *           lostAt: Map<"key|nodeId", ms>, standings: [{key, name, fields, home}]}
  *
@@ -80,12 +86,34 @@ export function fold(graph, scores, { onMove = null } = {}) {
   const names = new Map();
   const fields = new Map();     // playerKey -> field nodes held
   const reached = new Map();    // playerKey -> when they reached that count
-  const lostAt = new Map();     // "playerKey|nodeId" -> when they last lost it
+  const lostAt = new Map();     // "playerKey|nodeId" -> when they last lost it (or passage through it)
+  const passage = new Map();    // nodeId -> Map<playerKey, {key, name, since}>
+  const best = new Map();       // nodeId -> Map<playerKey, their best win posted with access>
   const captures = [];
 
-  // Held it now, or lost it no earlier than `since`.
+  // Held it (or passage through it) now, or lost it no earlier than `since`.
   const heldSince = (key, nodeId, since) =>
-    holders.get(nodeId)?.key === key || (lostAt.get(`${key}|${nodeId}`) ?? -Infinity) >= since;
+    holders.get(nodeId)?.key === key || Boolean(passage.get(nodeId)?.has(key)) ||
+    (lostAt.get(`${key}|${nodeId}`) ?? -Infinity) >= since;
+  const record = (nodeId, key, score) => {
+    if (!best.has(nodeId)) best.set(nodeId, new Map());
+    const mine = best.get(nodeId).get(key);
+    if (!mine || compareScores(score, mine) < 0) best.get(nodeId).set(key, score);
+  };
+  // Passage on `nodeId` after its holder or bar changed at `at`: everyone
+  // whose best ties the holder's exactly; anyone it no longer covers lost it then.
+  const repass = (nodeId, at) => {
+    const held = holders.get(nodeId);
+    const before = passage.get(nodeId) || new Map();
+    const after = new Map();
+    for (const [key, score] of best.get(nodeId) || []) {
+      if (key === held.key || compareScores(score, held) !== 0) continue;
+      after.set(key, before.get(key) || { key, name: score.user_name, since: at });
+    }
+    for (const key of before.keys()) if (!after.has(key) && key !== held.key) lostAt.set(`${key}|${nodeId}`, at);
+    if (after.size) passage.set(nodeId, after);
+    else passage.delete(nodeId);
+  };
   const bump = (key, by, at) => {
     fields.set(key, (fields.get(key) || 0) + by);
     if (by > 0) reached.set(key, at);
@@ -111,7 +139,10 @@ export function fold(graph, scores, { onMove = null } = {}) {
 
     if (held && held.key === key) {
       // Bettering your own result is the only way to raise the bar attackers face.
-      if (compareScores(score, held) < 0) holders.set(nodeId, { ...entry, since: held.since });
+      if (compareScores(score, held) < 0) {
+        holders.set(nodeId, { ...entry, since: held.since });
+        repass(nodeId, at);
+      }
       continue;
     }
     // Access is holding the node or a neighbour; the node itself only matters
@@ -119,13 +150,18 @@ export function fold(graph, scores, { onMove = null } = {}) {
     // without access counts only with access now.
     const since = startedWithAccess(score) ? at - GRACE_MS : Infinity;
     if (![nodeId, ...links.get(nodeId)].some((other) => heldSince(key, other, since))) continue;
-    if (held && compareScores(score, held) >= 0) continue;
+    record(nodeId, key, score);
+    if (held && compareScores(score, held) >= 0) {
+      repass(nodeId, at);
+      continue;
+    }
     holders.set(nodeId, entry);
     bump(key, 1, at);
     if (held) {
       bump(held.key, -1, at);
       lostAt.set(`${held.key}|${nodeId}`, at);
     }
+    repass(nodeId, at);
     captures.push({ nodeId, taker: score.user_name, from: held ? held.name : null, turns: score.turns, lost: score.lost, at });
     onMove?.(captures.at(-1), holders);
   }
@@ -136,7 +172,7 @@ export function fold(graph, scores, { onMove = null } = {}) {
     .sort((a, b) =>
       b.fields - a.fields || (reached.get(a.key) || 0) - (reached.get(b.key) || 0) ||
       a.name.localeCompare(b.name));
-  return { holders, homes, captures, lostAt, standings };
+  return { holders, passage, homes, captures, lostAt, standings };
 }
 
 /**
@@ -183,7 +219,9 @@ export function fieldCounts(graph, frames, keys = []) {
  *
  * `can` says whether a win posted now would be a move.
  * `why` is one of "no-name", "home-open", "home-taken", "has-home", "own-home",
- * "own", "adjacent", "grace", "late-start", "no-home", "not-adjacent".
+ * "own", "passage", "adjacent", "grace", "late-start", "no-home", "not-adjacent".
+ * "passage" is a node you tied the holder on: you may move on from it, and a
+ * better score there takes it.
  * `graceUntil` is when a "grace" claim lapses; `beat` is the score to beat on
  * a held field node, your own included, since bettering it raises the bar.
  *
@@ -209,8 +247,10 @@ export function attemptStatus(graph, state, nodeId, name, now = Date.now(), { st
   }
   const beat = held ? { turns: held.turns, lost: held.lost, name: held.name } : null;
   if (held && held.key === key) return { ...out, why: "own", beat };
+  const through = (other) => Boolean(state.passage?.get(other)?.has(key));
+  if (through(nodeId)) return { ...out, can: true, why: "passage", beat };
   const others = [...neighbours(graph).get(nodeId)];
-  if (others.some((other) => state.holders.get(other)?.key === key)) {
+  if (others.some((other) => state.holders.get(other)?.key === key || through(other))) {
     return { ...out, can: true, why: "adjacent", beat };
   }
   const lapse = Math.max(...[nodeId, ...others].map((other) =>
@@ -246,6 +286,9 @@ export function attemptLines(status, { now = Date.now(), clock = timeOfDay } = {
   if (status.can) {
     const beat = status.beat ? ` Beat ${status.beat.turns} turns · ${status.beat.lost} lost to take it.` : "";
     const lines = [{ tone: "can", text: `You can make this move.${beat}` }];
+    if (status.why === "passage") {
+      lines.unshift({ tone: "can", text: `You've matched ${status.beat.name} here, so you can move on from it. It stays theirs.` });
+    }
     if (status.why === "grace") {
       lines.push({
         tone: "timer",

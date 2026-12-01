@@ -69,6 +69,7 @@ class Near:
     why: str                       # attemptStatus's reason for a game started there now
     can: bool                      # would a win there be a move?
     setup: dict                    # its stored setup (`Settings.from_dict`), what a press plays
+    dots: tuple[int, ...] = ()     # the colours of everyone else with passage through it (a tie)
 
     @property
     def name(self) -> str:
@@ -165,7 +166,8 @@ def _around(raw) -> dict:
                 holder=str(held.get("name", "")) if isinstance(held, dict) else "",
                 beat=(int(held["turns"]), int(held["lost"])) if isinstance(held, dict) else None,
                 why=str(status.get("why", "")), can=bool(status.get("can")),
-                setup=dict(n.get("settings") or {})))
+                setup=dict(n.get("settings") or {}),
+                dots=tuple(int(p["hue"]) for p in n.get("passage") or () if isinstance(p, dict) and "hue" in p)))
         ids = {n.node_id for n in nodes}
         lanes = tuple((int(a), int(b)) for a, b in raw.get("lanes", ()) if int(a) in ids and int(b) in ids)
         return {"around": tuple(nodes), "lanes": lanes}
@@ -374,6 +376,9 @@ def _says(n: Near) -> str:
     words: the board's `attemptLines`, shortened."""
     if n.why == "grace":
         return "yours to retake"
+    if n.why == "passage" and n.beat is not None:
+        turns, lost = n.beat
+        return f"{n.holder}'s, matched at {turns}t / {lost} lost: you can move on from it, beat it to take it"
     if n.can:
         if n.beat is not None:
             turns, lost = n.beat
@@ -421,12 +426,13 @@ def graph(status: Status | None, pick: int | None = None) -> dict | None:
     """The win screen's picture of a campaign node you hold and its neighbours,
     drawn as the board's campaign page draws the week's map
     (`webapp/js/campaignmap.mjs`): circles at their map positions in their
-    holders' colours, the node just taken ringed in gold, a neighbour a win on
+    holders' colours, the node just taken (or tied) ringed in gold, a dot for
+    each player with passage through a node, a neighbour a win on
     would be a move ringed as open, the pick selected; and a caption naming the
-    pick and where it stands for you. None when the node isn't yours or the
+    pick and where it stands for you. None when the node isn't yours (or tied) or the
     board sent no neighbourhood. A press on any node picks it; a second plays
     it when that is `playable` (`play.over_node`)."""
-    if status is None or not status.mine or not status.around:
+    if status is None or not (status.mine or status.why == "passage") or not status.around:
         return None
     can = playable(status)
     here = status.around[0]
@@ -437,7 +443,7 @@ def graph(status: Status | None, pick: int | None = None) -> dict | None:
             marks.append("selected")
         who = f"held by {n.holder}" if n.holder else "unclaimed"
         nodes.append({"key": node_key(n.node_id), "x": n.x, "y": n.y, "r": n.r, "hue": n.hue, "kind": n.kind,
-                      "text": n.text, "title": n.name, "marks": marks,
+                      "text": n.text, "title": n.name, "marks": marks, "dots": list(n.dots),
                       "aria": f"{n.name}, {'home' if n.kind == 'home' else 'node'}, {n.text} systems, {who}"})
     lanes = [[node_key(a), node_key(b)] for a, b in status.lanes]
     picked = next((n for n in status.around if n.node_id == pick), None) if pick is not None else None
@@ -445,7 +451,9 @@ def graph(status: Status | None, pick: int | None = None) -> dict | None:
         again = " — choose it again to play it" if picked.node_id in can else ""
         caption = f"{picked.name} · {_says(picked)}{again}"
     else:
-        yours = f"{here.name} is your home." if here.why == "own-home" else f"{here.name} is yours."
+        yours = (f"{here.name} is your home." if here.why == "own-home" else
+                 f"You matched {here.holder} on {here.name}: it stays theirs, but you can move on from it."
+                 if here.why == "passage" else f"{here.name} is yours.")
         ringed = " Ringed: a win there takes it." if any(n.can for n in status.around) else ""
         caption = f"{yours} Choose any node to see where it stands.{ringed}"
     return {"nodes": nodes, "lanes": lanes, "caption": caption}

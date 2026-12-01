@@ -73,7 +73,8 @@ const holderOf = (state, nodeId, hue = false) => {
  * (/play/js/campaignmap.mjs): each at its map position (`x`, `y`) with its
  * circle's radius (`r`, `nodeRadius`) and what is written in it (`text`: its
  * systems, or "?" for a mystery node), its holder with their colour (`hue`,
- * `playerHue`), what a game started on it now would be for `name`
+ * `playerHue`), who else has passage through it (`passage`: a tie with the
+ * holder, each with their colour), what a game started on it now would be for `name`
  * (`attemptStatus`, `starting`), and the stored setup a press plays; `lanes`
  * are the lanes among them. The node itself is first.
  */
@@ -89,6 +90,7 @@ export function around(graph, state, node, name, now) {
     r: nodeRadius(n.systems),
     text: n.mystery ? "?" : String(n.systems ?? ""),
     holder: holderOf(state, n.id, true),
+    passage: [...(state.passage.get(n.id)?.values() || [])].map((p) => ({ name: p.name, hue: playerHue(p.name) })),
     status: attemptStatus(graph, state, n.id, name, now, { starting: true }),
     settings: n.settings,
   }));

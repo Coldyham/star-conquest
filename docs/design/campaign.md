@@ -38,7 +38,9 @@ campaign fleets proposal (decided against). Split out of
   loss splits the field, so a single par-tight score there walls off what lies
   behind it) gets one of the week's biggest maps and never a "?"; meshing the
   field until there were none (1.2) cleared them but turned a big week into a
-  web, so the few left are made the hardest to lock down instead. Every node deals seat 1, the
+  web, so the few left are made the hardest to lock down instead. The field is
+  drawn within size bands (`SIZE_BANDS`; see "Field maps by size"), homes from
+  the whole pool. Every node deals seat 1, the
   player's, the default bot (`_node_setup`): a "?" once dealt it `random` and a family
   copied a watched `knower`, and a game started on Autoplay and rewound to play
   by hand resets that seat (`app.forget_unplayed_bot`), so its win missed the node
@@ -53,7 +55,8 @@ campaign fleets proposal (decided against). Split out of
   first win from a player without one and can't be taken; a field node falls
   to a win posted while holding a neighbour (or within `GRACE_MS` of losing
   one, or the node itself), and a held one only to a strictly better score; see "The grace
-  period" in this file. A bad week is remade by deleting its row
+  period" in this file. An exact tie gives passage through the node instead
+  (see "Passage: a tie lets you through"). A bad week is remade by deleting its row
   (`tools/admin.py delete-campaign`, audited with the old graph) and letting
   the worker run again; scores already posted on its nodes stay on their maps
   but stop counting toward the week. The Advanced slider ranges live in `settings` (`ADV_*`) for
@@ -148,6 +151,39 @@ out, and `_mystery` rolls its knobs again until they pass.
 - *Decided against: flagging a config first dealt as a "?"* so a later week
   shows it as one again. It labels the slow node but still deals it, and
   flags the playable rolled ones too.
+
+## Field maps by size
+
+**Built 2026-12-01.** The worker drew every node uniformly over config
+*families*, however often each was played, and every daily, map and puzzle,
+adds a family a day. By the week of 2026-11-30 the pool was 180 families, 57 of
+them under 10 systems (34 daily puzzles), and since the puzzle began 7 to 9 of
+each week's new families were that small, about 40%. That week dealt four field
+nodes of 7 systems or fewer and was an easy Monday rush.
+
+So the field is now drawn within bands of systems (`SIZE_BANDS`), per 12 field
+nodes and scaled in proportion (fewest rounded down, most up; `band_limits`):
+
+| Systems | Per 12 | Per 40 |
+|---|---|---|
+| under 10 | 2–4 | 6–14 |
+| 10–19 | 2–6 | 6–20 |
+| 20–29 | 2–5 | 6–17 |
+| 30+ | 1–4 | 3–14 |
+
+- **Random within the bands.** The "?" nodes are rolled first and count toward
+  their band (they may overfill one, which is then full). Each other field node
+  draws from the families whose own size is in a band still open
+  (`_open_bands`), and is redrawn if the map as dealt (a symmetric deal grows
+  one) lands outside them. Once the slots left are only enough for the bands
+  still short of their fewest, only those are open.
+- **A band the pool lacks owes nothing**, so a thin board still fills its week.
+- **Homes are drawn from the whole pool**: a quick home is a quick way in.
+- **Cut nodes still take the biggest field maps**, after the draw, as before.
+- **Measured on the real pool** (50 weeks dealt for 2026-12-07 at 12 field
+  nodes): the old draw put 37 of 50 weeks outside these limits and 12 had five
+  or more maps under 10 systems; with the bands none is outside, averaging 3.2,
+  4.7, 2.5 and 1.6 per band. Weeks already dealt are stored and never move.
 
 ## Node names: lunar craters
 
@@ -380,6 +416,77 @@ The game and the board are one site, so the game can ask before it plays.
 - **A stage graph was tried first and dropped**: the run's `stagegraph.mjs`
   boxes in a grid read as a different thing from the board's map; a node should
   look the same wherever it is shown.
+
+## Passage: a tie lets you through
+
+**Built 2026-12-01.** A win that exactly matches a field node's holder, the
+same turns *and* the same lost, posted with access, leaves the node theirs but
+gives the matcher *passage*: they may move on from it as if they held it.
+
+### Why
+
+The campaign could be dominated two ways: by speed (a Monday sweep before
+anyone else arrives, which "A daily allowance of moves" is aimed at) and by
+lockout. Lockout is the worse one. A home has one lane, so a par-tight score on
+its edge node walls a newcomer in for the week, and a cut node does the same to
+whatever lies behind it. Beating a score can be impossible when the holder
+found the best line; matching it never is, since the same orders replay to the
+same result. So a tie guarantees no score can shut anybody out, while taking
+the node still needs a better one. The holder's answer is to play better, not
+to have posted first.
+
+### The rule
+
+- **Derived in `fold`, like everything else.** `fold` keeps each player's best
+  win posted with access per node, and `passage` (`Map<nodeId, Map<key, {key,
+  name, since}>>`) is everyone whose best equals the holder's by
+  `compareScores` exactly. `heldSince` counts passage as holding, so access,
+  the grace and `attemptStatus` all read it without a rule of their own.
+- **A full match, not turns alone.** Turns alone was measured too (below) and
+  is easier, but the lost count is part of the score everywhere else; a tie is
+  what `compareScores` calls a tie.
+- **The tie needs access**, as a move does: a player with no way to the node
+  gets nothing from matching it.
+- **Raising the bar ends it.** When the holder betters their score, or someone
+  takes the node with a better one, every passage that no longer ties goes,
+  stamped in `lostAt` at that moment, so the grace covers a game already under
+  way through it exactly as it covers a lost neighbour. Match the new bar to
+  get it back.
+- **A tie is not a move.** It changes no holder, makes no capture and no
+  replay frame, and would spend nothing under the proposed allowance.
+- **`attemptStatus` says `passage`** on the tied node itself (`can`, since a
+  better score still takes it), and `adjacent` on its neighbours.
+
+### No past week moves
+
+All ten weeks to date (2026-09-28 to 2026-11-30) fold identically under the new
+rule: same captures, holders and standings. Ties happened only from
+2026-11-16 (14 exact, 26 on turns alone, between the two names playing then),
+and every one was on a node whose neighbours the matcher could already reach.
+So there is no version flag in the week's graph: the rule is simply on for
+every week. The live week at the change gained passage (a dot) but no move.
+
+### On the map
+
+- **A dot per player with passage**, in their colour (`playerHue`), in an arc
+  centred over the node (`campaignmap.dotSpots`, `node.dots`). Any number fits:
+  the arc widens. `PAD` grew from 40 to 48 so the biggest node's dots stay in
+  the frame.
+- **The live map only.** The replay's frames are captures and a tie makes none,
+  so a scrubbed map draws no dots rather than wrong ones.
+- **The node panel** names the matchers, and `attemptLines` tells a matcher
+  they can move on from it but it stays the holder's.
+- **The game's win screen** draws the neighbourhood after a tie too
+  (`campaign.graph` takes `passage` as it takes `own`), with the dots
+  (`/api/campaign`'s `around` sends `passage` per node; `Near.dots`), so a
+  tie never reads as a wasted win.
+- Two near-identical hues are still possible (`playerHue`; `open.md`), as
+  they are for holders.
+
+### What stays as it was
+
+Big maps on cut nodes (`cut_nodes`) are kept: a tie on one is still a hard
+game, and changing the generator would move every week dealt from now.
 
 ## A daily allowance of moves (proposed)
 

@@ -799,6 +799,11 @@ names and the dice. A node's circle is sized, and labelled, by its systems.
 - **Field nodes** fall to a win posted while you hold a neighbour; somebody
   else's only to a strictly better score (a tie defends). Bettering your own
   score on a node raises the bar for attackers.
+- **A tie gives passage.** A win that exactly matches the holder (turns and
+  lost), posted with access, leaves the node theirs but lets you move on from
+  it as if you held it; the map marks it with a dot in your colour. The holder
+  bettering their score ends it, and the grace runs from then. No score can
+  wall anyone in, since a tie is always possible.
 - **Half an hour's grace.** A win also counts if you held the node or a
   neighbour at any point in the 30 minutes before posting it, so a node taken
   from you while you were playing on or beside it doesn't void the game. Only

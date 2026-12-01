@@ -13,7 +13,6 @@ import { encodeToken } from "./token-encode.mjs";
 import { drawCampaignMap, fillFor as hueFill } from "/play/js/campaignmap.mjs";
 
 const SVG = "http://www.w3.org/2000/svg";
-const PAD = 40;   // page units around the outermost node
 
 const weeksNav = document.getElementById("weeks");
 const statusLine = document.getElementById("status");
@@ -52,6 +51,9 @@ let axis = (() => {
 })();
 /** Who held what at the scrubber's moment. */
 const holdersNow = () => (live() ? state.holders : pos ? frames[pos - 1].holders : new Map());
+// Who has passage through a node (a tie with its holder): the live map only,
+// since the replay's frames are captures and a tie makes none.
+const passersNow = (nodeId) => (live() ? [...(state.passage?.get(nodeId)?.values() || [])] : []);
 
 const dayLabel = (date) =>
   date.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
@@ -89,10 +91,12 @@ function drawMap() {
     if (node.id === moved) marks.push("moved");
     if (selected === node.id) marks.push("selected");
     const label = node.mystery ? "?" : String(node.systems);
-    const who = holder ? `held by ${holder.name}` : "unclaimed";
+    const through = passersNow(node.id);
+    const who = (holder ? `held by ${holder.name}` : "unclaimed") +
+      (through.length ? `, matched by ${through.map((p) => p.name).join(", ")}` : "");
     return {
       key: node.id, x: node.x, y: node.y, r: nodeRadius(node.systems), hue: holder ? playerHue(holder.name) : null,
-      kind: node.kind, text: label, title: node.name || "", marks,
+      kind: node.kind, text: label, title: node.name || "", marks, dots: through.map((p) => playerHue(p.name)),
       aria: `${node.name ? `${node.name}, ${node.kind === "home" ? "home" : "node"}` : nodeTitle(node)}, ${label} systems, ${who}`,
     };
   });
@@ -102,7 +106,7 @@ function drawMap() {
     drawMap();
     drawDetail();
   };
-  drawCampaignMap(mapBox, { nodes, lanes: graph.lanes }, { onPress: choose, label: "This week's campaign map", pad: PAD });
+  drawCampaignMap(mapBox, { nodes, lanes: graph.lanes }, { onPress: choose, label: "This week's campaign map" });
 }
 
 /** Why `me` can or can't move on the selected node, and when, in a line or two. */
@@ -138,6 +142,11 @@ async function drawDetail() {
       : [live()
         ? node.kind === "home" ? "Unclaimed home — win it to join." : "Unclaimed."
         : "Unclaimed then."]),
+    ...(passersNow(node.id).length ? [el("p", {}, [
+      "Matched by ",
+      ...passersNow(node.id).flatMap((p, i) => [i ? ", " : "", el("a", { href: userHref([p.name]), text: p.name })]),
+      " — a tie leaves it theirs, but lets the matcher move on from it.",
+    ])] : []),
     ...attemptNote(node),
     ...(actions.length ? [el("div", { class: "map-actions" }, actions)] : []),
   );

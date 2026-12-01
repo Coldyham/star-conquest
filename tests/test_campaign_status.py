@@ -352,6 +352,24 @@ def test_the_map_draws_the_neighbourhood_as_the_board_does():
     assert campaign.graph(mine_around(why="own-home"))["caption"].startswith("Mädler is your home.")
 
 
+def test_a_tie_draws_the_node_as_passage_with_a_dot_per_matcher():
+    body = json.loads(answer(why="passage", can=True))
+    body["around"] = {
+        "nodes": [{**_near(3, 100, 100, why="passage", name="Mädler",
+                         holder={"name": "bo", "turns": 30, "lost": 2, "hue": 200}),
+                   "passage": [{"name": "ann", "hue": 40}, {"name": "cy", "hue": 300}]},
+                  _near(5, 200, 110)],
+        "lanes": [[3, 5]]}
+    s = campaign.parse(json.dumps(body), 0.0)
+    assert s is not None and s.around[0].dots == (40, 300) and s.around[1].dots == ()
+    g = campaign.graph(s)
+    assert g is not None
+    assert [n["dots"] for n in g["nodes"]] == [[40, 300], []]
+    assert g["caption"].startswith("You matched bo on Mädler: it stays theirs, but you can move on from it.")
+    assert campaign.graph(s, 3)["caption"] == ("Mädler · bo's, matched at 30t / 2 lost: you can move on from it, "
+                                                "beat it to take it — choose it again to play it")
+
+
 def test_a_tap_picks_any_node_and_a_second_plays_a_playable_one():
     from starconquest import play
     state = mapgen.generate_random(1, num_nodes=18, num_players=3)

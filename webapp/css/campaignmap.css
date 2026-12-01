@@ -29,3 +29,5 @@
 .campaign-map .node.neutral text { fill: var(--cm-ink); }
 /* A gold ring: the replay's last move on the board, the node just taken in the game. */
 .campaign-map .node.moved circle.ring { stroke: var(--cm-gold); stroke-width: 3; stroke-dasharray: none; }
+/* Passage: a dot in each colour of a player who tied the holder, round the outside. */
+.campaign-map .node circle.dot { stroke: var(--cm-edge); stroke-width: 1.5; }
