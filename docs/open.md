@@ -13,7 +13,7 @@ ships or is dropped, delete its line here (and add it to
 - bot-api.md · Who builds a compiled bot, and whether any bot may be slow (the baseline roster is `ladder.md`'s). *Open questions.*
 - campaign.md · Whether to bring back campaign fleets once claimed names are taken up widely: opt-in identity, whether arrival needs a notification, and whether wait timers make it a chore. *Revisit if claimed names take hold.*
 - campaign.md · The daily allowance of moves: whether to build it, its rate (`ceil(field / 3)`, defence charged, measured first-order on ten 12-node weeks), whether a home claim starts the bank, and whether a retake outside the grace costs less. *A daily allowance of moves (proposed).*
-- campaign.md · Parallel and friends' campaign graphs and the week's best: whether to build them and in what order (the week's best needs neither); one home per week across all graphs or one public plus one friends'; who counts in the week's best; what the page calls the week's winner. *Parallel graphs, friends' graphs and the week's best (proposed).*
+- campaign.md · Friends' campaigns (a stored group, the id on the home claim's score, one home per week across all campaigns): whether and when to build them; what the in-game status says about which campaign a player is in. *Parallel campaigns, friends' campaigns and the week's best.*
 - settings / menu · Whether the setup menu exposes the fragile config (production-weights dict, world-size ratios) and cosmetics ("Pass 3"); a deliberate pause, not an oversight.
 
 ## Proposed, not built

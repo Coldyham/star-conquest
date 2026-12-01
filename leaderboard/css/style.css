@@ -1150,6 +1150,11 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
 
 /* -- the weekly campaign (campaign.html) --------------------------------- */
 .campaign-status { margin: 0 0 1rem; color: var(--dim); }
+/* The week's best and the campaign picker, shown once a week has two campaigns. */
+.campaign-best { margin: 0 0 1.25rem; }
+.campaign-best .section-title { margin-top: 0; }
+.campaign-picker { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 1rem; }
+.campaign-picker .btn { padding: 0.35rem 0.7rem; font-size: 0.65rem; }
 .campaign-map svg { display: block; width: 100%; height: auto; }
 /* The map's nodes and lanes look as the game's win screen draws them:
  * /play/css/campaignmap.css, loaded by campaign.html. */

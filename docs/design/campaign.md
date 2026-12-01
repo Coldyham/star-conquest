@@ -56,7 +56,10 @@ campaign fleets proposal (decided against). Split out of
   to a win posted while holding a neighbour (or within `GRACE_MS` of losing
   one, or the node itself), and a held one only to a strictly better score; see "The grace
   period" in this file. An exact tie gives passage through the node instead
-  (see "Passage: a tie lets you through"). A bad week is remade by deleting its row
+  (see "Passage: a tie lets you through"). A week can hold several campaigns on
+  its one graph: `foldWeek` seats each home claim (a new campaign opens once
+  every home in the newest is taken, one home per player per week) and folds
+  each from its own players' scores (see "Parallel campaigns"). A bad week is remade by deleting its row
   (`tools/admin.py delete-campaign`, audited with the old graph) and letting
   the worker run again; scores already posted on its nodes stay on their maps
   but stop counting toward the week. The Advanced slider ranges live in `settings` (`ADV_*`) for
@@ -640,14 +643,18 @@ the new fields; the reminder text), `tools/campaign.py` (write `allowance`,
 `GRAPH_VERSION` 2), and tests in `leaderboard/tests/campaign.test.mjs` and
 `tests/test_campaign.py`, including a version-1 week folding as before.
 
-## Parallel graphs, friends' graphs and the week's best (proposed)
+## Parallel campaigns, friends' campaigns and the week's best
 
-**Proposed 2026-12-01, not built.** What happens when more players turn up than
-one week's graph can hold: a full graph opens a parallel copy of itself with
-its own winner, a group of friends can have a copy of their own, and a derived
-table names who had the best score on the most of the week's nodes, whatever
-graph they played in. The public part stays derived in `fold` from posted
-scores. Only a friends' graph stores anything: that it exists, and who joined it.
+**Parallel campaigns and the week's best built 2026-12-01; friends' campaigns
+proposed.** When more players turn up than one week's graph can hold, a full
+campaign opens a parallel one on the same graph with its own winner, and a
+derived table names who had the best score on the most of the week's maps,
+whatever campaign they played in. Both are derived in `foldWeek` from posted
+scores. A group of friends having a campaign of their own is the one part that
+would store anything: that it exists, and who joined it.
+
+The player's word is *campaign*: "Campaign 1", "Campaign 2". The docs once said
+*graph* for one; the graph is the stored map, shared by every campaign that week.
 
 ### A week's size: at most 12 homes, 3 field nodes each (built 2026-12-01)
 
@@ -676,43 +683,52 @@ The meshing (`FIELD_EXTRA_EDGE_FRACTION` 0.6) still leaves fewer cut nodes than
 a game board's 0.4 at every size: over 200 layouts, 4.6 against 7.9 at 21 field
 nodes.
 
-**What the cap leaves open is a full week.** With 12 homes, a 13th player is
-turned away: every home answers `home-taken`. It also happens below the cap
-whenever more than two new players arrive in one week. Parallel graphs are the
-proposed answer.
+**What the cap leaves open is a full week.** With 12 homes, a 13th player would
+be turned away, as would a third new player in any week below the cap.
+Parallel campaigns answer it.
 
-### Public parallel graphs, still derived
+### Parallel campaigns (built 2026-12-01)
 
-- **Every graph is the same stored week.** The same field and home maps, the
+- **Every campaign is the same stored week.** The same field and home maps, the
   same seeds, so one `campaigns` row, one embargo and one `campaign_games` match
-  per map. Nothing in the worker or the schema changes for the public part.
-- **`fold` gives each home claim a graph.** A win on a home taken in graph 1 is
-  still refused (`home-taken`) while any home in graph 1 is free. Once graph 1 is
-  full (every home taken; at most 12), the first win on any home opens graph 2,
-  and so on. Posting order decides it, like everything else
-  in `fold`.
-- **One public home per player per week.** A player with a home in any public
-  graph is refused another (`has-home`, as today), so a second home win never
-  opens or joins a later graph. Without this, a player could join a later graph
-  just to farm an empty field, and their scores would count twice. Whether a
-  friends' graph is exempt is left to decide (below).
-- **Each graph folds only its members' scores.** A field score counts in the
-  poster's own graph and nowhere else, so a record set in graph 2 never takes a
-  node from its holder in graph 1. Captures, grace, passage and (if built) the
-  allowance all work per graph unchanged.
-- **The page shows one graph at a time**, the viewer's own by default, with a
-  switcher and each graph's player count. Graphs are numbered, never named, so
-  nothing needs storing.
+  per map. Nothing in the worker or the schema changed.
+- **`seatings` gives each home claim a campaign.** A win on a home taken in
+  campaign 1 is still refused (`home-taken`) while any home in campaign 1 is
+  free. Once every home in the newest campaign is taken, the next home win
+  opens another. Posting order decides it, as everything in `fold` does.
+- **One home per player per week.** A player seated anywhere gets no second
+  home (`has-home`), so a second home win never opens or joins a later
+  campaign. Without this, a player could open a campaign of their own just to
+  sweep an empty field. It also keeps "would this be a move?" one question
+  against one campaign (`stateFor`).
+- **Each campaign folds only its players' scores** (`foldWeek`): their field
+  scores and each player's one home claim, so a home win refused earlier never
+  counts later. A record set in campaign 2 never takes a node from its holder
+  in campaign 1. Captures, grace, passage and (if built) the allowance work per
+  campaign unchanged, and a week with one campaign folds exactly as `fold` did,
+  so no past week moves.
+- **Someone with no home is asked about the campaign a home win would seat them
+  in** (`foldWeek`'s `open`): the newest, or a new empty one once that is full.
+  `/api/campaign` answers in the asker's campaign and says which (`campaign`,
+  `campaigns`); the map page's note and the badges read it the same way. A week
+  is won by topping your own campaign's standings.
+- **The page shows one campaign at a time**, the viewer's own (or the one they
+  would join) by default, with a picker giving each campaign's players and
+  marking yours (`?campaign=`, 1-based). Above the picker is the week's best;
+  below it, that campaign's map, replay, standings, territory and moves. Viewing
+  someone else's campaign, the node card says which one your moves count in,
+  and no node is ringed. With one campaign the picker and the week's best are
+  hidden and the page is as it was.
 
-**The catch is a lonely graph.** The first player to spill over is alone in
-graph 2 and takes nodes unopposed until someone else joins. A graph that opens
-on Thursday is the latecomer's problem the single graph already has. The week's
-best (below) is the counterweight: winning graph 2 alone does not make you the
+**The catch is a lonely campaign.** The first player to spill over is alone in
+campaign 2 and takes nodes unopposed until someone else joins. A campaign that
+opens on Thursday is the latecomer's problem one campaign already has. The
+week's best is the counterweight: winning campaign 2 alone does not make you the
 week's best player.
 
-### Friends' graphs
+### Friends' campaigns (proposed)
 
-A group of friends who want to play only each other get a graph of their own,
+A group of friends who want to play only each other get a campaign of their own,
 on the same week's maps. It cannot be truly private: their scores are posted
 like any other, count on each map's records and in the week's best, and their
 replays lift with the embargo.
@@ -729,47 +745,43 @@ to join a group. The smallest stored version:
   Never a `Settings` field, which would break `campaign_games`' jsonb match and
   the node would never see the score. A member's later field scores follow the
   membership `fold` derives from the claim.
-- **A group's graph is folded like any parallel graph**, from its members'
-  scores only. It needs no cap; a group that outgrows its homes is turned away
-  as a single graph is today.
+- **A group's campaign is folded like any parallel one**, from its members'
+  scores only. It needs no overflow; a group that outgrows its homes turns the
+  next friend away.
+- **One home per player per week still holds** (decided 2026-12-01): a player
+  is in a friends' campaign or a public one, never both, so `stateFor` still
+  has one answer. A home claim carrying a group id seats its poster in that
+  group and is never a public claim; an untagged one never joins a group.
 
-### The week's best
+### The week's best (built 2026-12-01)
 
-For each of the week's nodes (field and homes), the best counted score at the
-week's end, a tie going to the earlier post as `crown_holders` does; then count
-nodes per player. It is `crown_holders` limited to the week's maps and frozen at
-the week's end, so it needs no parallel graphs and could ship first.
+`weekBest`: for each of the week's nodes (field and homes), the best score
+posted on its map, a tie going to the earlier post as `crown_holders` credits
+it; then nodes per player, ranked by count and then by who reached it first.
+Anyone counts, seated or not (decided 2026-12-01): it is almost always someone
+who was playing anyway, and if not, that is worth knowing. It reads the same
+rows as the campaign (`campaign_scores`: counted, hand-played), so it needs no
+query of its own. The page shows the top five above the picker once a week has
+two campaigns, "so far" while the week is live.
 
 It is a different contest from the campaign. It ignores reach, so it rewards
-playing every node's map well rather than holding ground, which matches what
-crowns already reward. That is what makes it the counterweight to a lonely
-graph and the thing that compares friends' graphs with the public ones.
+playing every node's map well rather than holding ground, as crowns do. That is
+what makes it the counterweight to a lonely campaign, and what compares a
+friends' campaign with the public ones.
 
 ### Left to decide
 
-- **One home per week across every graph, or one public and one friends'?**
-  One keeps the week's best simple (nobody's score is in two graphs). Two lets
-  someone play their friends without leaving the public campaign. Then a field
-  score counts in both their graphs. A home claim carrying a group id is never
-  a public claim, and an untagged one never joins a group, so the two homes
-  stay separate. Either way, one home per group.
-- **Who counts in the week's best**: only players with a home in some graph,
-  or anyone who posted on a node's map. The maps are playable by anyone who has
-  the link; only the replays are embargoed.
-- **What the week's winner is called** on the campaign page once there are
-  several graphs: each graph's winner, the week's best, or both side by side.
+- **What the in-game status says** about which campaign a player is in. The
+  game reads `/api/campaign`'s answer in the player's own campaign already, but
+  never names it.
 
-### What building it would touch
+### What friends' campaigns would touch
 
-The week's best: a view or RPC over `counted_scores` and `campaign_games` for a
-closed week, and a panel on the campaign page. Parallel graphs: `fold` (the
-graph per home claim, a fold per graph), `attemptStatus` (graph-aware
-`home-taken`), the campaign page's switcher and the in-game status
-(`starconquest/campaign.py`).
-Friends' graphs: the group table, its RLS and grants, an endpoint, the
-`Challenge` field and `scores` column, the link and the page's join flow.
-Tests in `leaderboard/tests/campaign.test.mjs` and `tests/test_campaign.py`,
-including a week with one graph folding exactly as it does today.
+Friends' campaigns: the group table, its RLS and grants, an endpoint,
+`seatings` (a tagged claim seats its poster in the group), the `Challenge`
+field and `scores` column, `campaign_scores` passing the column through, the
+link and the page's join flow, and the group in the picker. Tests in
+`leaderboard/tests/campaign.test.mjs` and `tests/test_campaign.py`.
 
 ## Campaign fleets (decided against)
 

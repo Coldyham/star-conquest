@@ -9,7 +9,9 @@
   <p class="lede">
     A new map every week. Win a home to join, then take nodes next to yours
     &mdash; somebody else's only by beating their score there. Homes can't be
-    taken. Most nodes held at Monday 00:00 UTC wins the week.
+    taken. Most nodes held at Monday 00:00 UTC wins the week. Once every
+    home is taken, the next player opens a new campaign on the same map, with
+    its own winner.
   </p>
   <p class="lede">
     <strong>Half an hour's grace.</strong> If the node you were playing, or
@@ -24,6 +26,8 @@
   </p>
 
   <nav class="weeks" id="weeks"></nav>
+  <div id="best" class="campaign-best" hidden></div>
+  <nav id="campaigns" class="campaign-picker" aria-label="This week's campaigns" hidden></nav>
   <p class="campaign-status" id="status"></p>
   <div id="map" class="campaign-map loading">Loading…</div>
   <div id="replay" class="campaign-replay" hidden></div>
