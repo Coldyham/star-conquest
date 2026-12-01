@@ -38,7 +38,9 @@ campaign fleets proposal (decided against). Split out of
   loss splits the field, so a single par-tight score there walls off what lies
   behind it) gets one of the week's biggest maps and never a "?"; meshing the
   field until there were none (1.2) cleared them but turned a big week into a
-  web, so the few left are made the hardest to lock down instead. Every node deals seat 1, the
+  web, so the few left are made the hardest to lock down instead. The field is
+  drawn within size bands (`SIZE_BANDS`; see "Field maps by size"), homes from
+  the whole pool. Every node deals seat 1, the
   player's, the default bot (`_node_setup`): a "?" once dealt it `random` and a family
   copied a watched `knower`, and a game started on Autoplay and rewound to play
   by hand resets that seat (`app.forget_unplayed_bot`), so its win missed the node
@@ -149,6 +151,39 @@ out, and `_mystery` rolls its knobs again until they pass.
 - *Decided against: flagging a config first dealt as a "?"* so a later week
   shows it as one again. It labels the slow node but still deals it, and
   flags the playable rolled ones too.
+
+## Field maps by size
+
+**Built 2026-12-01.** The worker drew every node uniformly over config
+*families*, however often each was played, and every daily, map and puzzle,
+adds a family a day. By the week of 2026-11-30 the pool was 180 families, 57 of
+them under 10 systems (34 daily puzzles), and since the puzzle began 7 to 9 of
+each week's new families were that small, about 40%. That week dealt four field
+nodes of 7 systems or fewer and was an easy Monday rush.
+
+So the field is now drawn within bands of systems (`SIZE_BANDS`), per 12 field
+nodes and scaled in proportion (fewest rounded down, most up; `band_limits`):
+
+| Systems | Per 12 | Per 40 |
+|---|---|---|
+| under 10 | 2–4 | 6–14 |
+| 10–19 | 2–6 | 6–20 |
+| 20–29 | 2–5 | 6–17 |
+| 30+ | 1–4 | 3–14 |
+
+- **Random within the bands.** The "?" nodes are rolled first and count toward
+  their band (they may overfill one, which is then full). Each other field node
+  draws from the families whose own size is in a band still open
+  (`_open_bands`), and is redrawn if the map as dealt (a symmetric deal grows
+  one) lands outside them. Once the slots left are only enough for the bands
+  still short of their fewest, only those are open.
+- **A band the pool lacks owes nothing**, so a thin board still fills its week.
+- **Homes are drawn from the whole pool**: a quick home is a quick way in.
+- **Cut nodes still take the biggest field maps**, after the draw, as before.
+- **Measured on the real pool** (50 weeks dealt for 2026-12-07 at 12 field
+  nodes): the old draw put 37 of 50 weeks outside these limits and 12 had five
+  or more maps under 10 systems; with the bands none is outside, averaging 3.2,
+  4.7, 2.5 and 1.6 per band. Weeks already dealt are stored and never move.
 
 ## Node names: lunar craters
 

@@ -69,6 +69,13 @@ FIRST_MOVE_TURNS = 10         # a node's home must match the average neutral gar
 # entirely but meshes a big week into a web, so the rest are made hard to lock
 # down instead: a cut node gets one of the week's biggest maps, never a "?".
 FIELD_EXTRA_EDGE_FRACTION = 0.6
+# Field maps by size, per SIZE_BAND_PER field nodes: (top of the band, exclusive,
+# None for no top; fewest; most). Scaled to the week's field, fewest rounded down
+# and most up. Every daily adds a config to the pool, so a draw uniform over
+# configs leaned ever more to the puzzle's small maps, and a week of them was a
+# Monday rush; the bands keep each week's spread of sizes.
+SIZE_BANDS = ((10, 2, 4), (20, 2, 6), (30, 2, 5), (None, 1, 4))
+SIZE_BAND_PER = 12
 
 
 def week_start(now: dt.datetime) -> dt.date:
@@ -83,6 +90,28 @@ def field_count(active: int) -> int:
 
 def home_count(active: int) -> int:
     return max(HOMES_MIN, active + HOMES_SPARE)
+
+
+def band_of(systems: int) -> int:
+    """Which of ``SIZE_BANDS`` a map of ``systems`` systems falls in."""
+    return next(i for i, (top, _lo, _hi) in enumerate(SIZE_BANDS) if top is None or systems < top)
+
+
+def band_limits(n_field: int) -> list[tuple[int, int]]:
+    """(fewest, most) field maps per band on a field of ``n_field`` nodes."""
+    return [(math.floor(lo * n_field / SIZE_BAND_PER), math.ceil(hi * n_field / SIZE_BAND_PER))
+            for _top, lo, hi in SIZE_BANDS]
+
+
+def _open_bands(counts: list[int], limits: list[tuple[int, int]], left: int,
+                present: set[int]) -> set[int]:
+    """The bands the next of ``left`` field draws may land in: only those still
+    short of their fewest once what they owe takes every slot left, else any
+    under its most. A band the pool has no config in owes nothing."""
+    short = {b for b, (lo, _hi) in enumerate(limits) if b in present and counts[b] < lo}
+    if short and sum(limits[b][0] - counts[b] for b in short) >= left:
+        return short
+    return {b for b, (_lo, hi) in enumerate(limits) if counts[b] < hi} or set(range(len(SIZE_BANDS)))
 
 
 def family_key(setup: dict) -> str:
@@ -272,7 +301,8 @@ def cut_nodes(n_field: int, lanes) -> set[int]:
 
 def build_campaign(start: dt.date, games: list[dict], active: int,
                    rng: random.Random) -> dict:
-    """The week's graph, as stored in ``campaigns.graph``. Pure given its inputs."""
+    """The week's graph, as stored in ``campaigns.graph``. Pure given its inputs.
+    Field maps are drawn within ``SIZE_BANDS``; homes from the whole pool."""
     n_field, n_homes = field_count(active), home_count(active)
     pos, lanes, homes = _layout(n_field, n_homes, rng)   # before any build_state tunes config
 
@@ -288,12 +318,26 @@ def build_campaign(start: dt.date, games: list[dict], active: int,
     count = min(rng.randint(MYSTERY_MIN, MYSTERY_MAX), len(open_field))
     mystery = set(rng.sample(open_field, count))
 
-    built: dict[int, tuple[dict, int]] = {}
-    for index in range(total):
-        if index in mystery:
-            built[index] = _mystery(rng, taken)
-        else:
-            built[index] = _from_family(rng.choice(pool) if pool else fallback, rng, taken)
+    # "?" nodes first, then the rest of the field within its size bands (the
+    # "?" ones count toward them), then the homes from the whole pool.
+    built: dict[int, tuple[dict, int]] = {index: _mystery(rng, taken) for index in sorted(mystery)}
+    limits = band_limits(n_field)
+    counts = [0] * len(SIZE_BANDS)
+    for index in mystery:
+        counts[band_of(built[index][1])] += 1
+    sized = [(family, band_of(Settings.from_dict(dict(family.setup)).system_count())) for family in pool]
+    present = {band for _family, band in sized}
+    plain_field = [i for i in range(n_field) if i not in mystery]
+    for left, index in zip(range(len(plain_field), 0, -1), plain_field):
+        allowed = _open_bands(counts, limits, left, present)
+        candidates = [family for family, band in sized if band in allowed] or pool or [fallback]
+        for _ in range(SEED_TRIES):
+            built[index] = _from_family(rng.choice(candidates), rng, taken)
+            if band_of(built[index][1]) in allowed:
+                break
+        counts[band_of(built[index][1])] += 1
+    for index in range(n_field, total):
+        built[index] = _from_family(rng.choice(pool) if pool else fallback, rng, taken)
     # The biggest field maps move onto the cut nodes, biggest first in id order;
     # the rest keep the order they were drawn in.
     plain = [i for i in range(n_field) if i not in mystery]
