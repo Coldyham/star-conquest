@@ -33,6 +33,7 @@ Pure core: no pygame.
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import json
 import math
 import time
@@ -94,6 +95,11 @@ class Status:
     around: tuple[Near, ...] = ()
     lanes: tuple[tuple[int, int], ...] = ()
     week: str = ""                 # the week's first day, "2026-11-23"; blank from an older board
+    # Moves left in the week's allowance, None for a week without one (or a
+    # grace move, which spends nothing); and when the next day's arrive,
+    # server ms, None on the week's last day.
+    left: int | None = None
+    next_at: float | None = None
 
     @property
     def mine(self) -> bool:
@@ -145,6 +151,8 @@ def parse(text: str, received: float) -> Status | None:
             if isinstance(beat, dict) else None,
             crater=str(node.get("name") or ""),
             week=str(body.get("week_start") or ""),
+            left=status["left"] if type(status.get("left")) is int else None,
+            next_at=ms(status.get("nextAt")),
             **_around(body.get("around")),
         )
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -188,6 +196,29 @@ def _live(status: Status, target: float | None, now: float | None) -> float | No
     return left if left is not None and left > 0 else None
 
 
+def utc_time(ms: float) -> str:
+    """'00:00 UTC': when a day's moves arrive, the board's `utcTime`."""
+    return dt.datetime.fromtimestamp(ms / 1000, dt.UTC).strftime("%H:%M UTC")
+
+
+def moves_left(left: int) -> str:
+    return f"{left} move{'' if left == 1 else 's'} left"
+
+
+def broke(status: Status) -> bool:
+    """Would a win here be a move, but for the allowance having none left?"""
+    return status.left == 0 and status.why in ("spent", "own", "passage")
+
+
+def _next_moves(status: Status, now: float | None) -> str:
+    """When the next moves arrive, for a sentence in the confirm."""
+    if status.next_at is None:
+        return "You've used this week's moves, and there are no more this week."
+    wait = _live(status, status.next_at, now)
+    when = f" (in {minutes(wait)})" if wait is not None else ""
+    return f"You've used this week's moves so far. More arrive at {utc_time(status.next_at)}{when}."
+
+
 # Why a win here would not be a move, in the confirm's words.
 _NOT_A_MOVE = {
     "home-taken": "This home is already claimed, and homes can't be taken.",
@@ -199,14 +230,26 @@ _NOT_A_MOVE = {
                   "only covers a game started before that.",
 }
 
+# What a win would have done, had there been a move left for it.
+_WOULD_HAVE = {
+    "spent": "A win here won't be a campaign move.",
+    "own": "Bettering your score here won't raise the bar.",
+    "passage": "A better score here won't take it.",
+}
+
 
 def confirm(status: Status | None, now: float | None = None) -> tuple[str, list[str]] | None:
     """(title, lines) for the confirm before Start, or None when nothing needs
     saying: not a node, a plain open move, your own node, or no name to judge by.
     """
-    if status is None or status.why in ("no-name", "own", "own-home"):
+    if status is None:
         return None
     title = status.heading
+    if broke(status):
+        return title, [_WOULD_HAVE[status.why], _next_moves(status, now),
+                       "It still posts as an ordinary score."]
+    if status.why in ("no-name", "own", "own-home"):
+        return None
     if not status.can:
         reason = _NOT_A_MOVE.get(status.why)
         if reason is None:
@@ -236,6 +279,14 @@ def label(status: Status | None, now: float | None = None) -> str | None:
     if status is None:
         return None
     name = status.name
+    if broke(status):
+        until = f" until {utc_time(status.next_at)}" if status.next_at is not None else " this week"
+        return f"{name}: no moves left{until}"
+    counted = status.left is not None and status.why in ("own", "adjacent", "passage")
+    return _label(status, name, now) + (f" · {moves_left(status.left)}" if counted else "")
+
+
+def _label(status: Status, name: str, now: float | None) -> str:
     if status.why in ("own", "own-home"):
         if status.beat is not None:
             turns, lost, _holder = status.beat
@@ -378,7 +429,8 @@ def _says(n: Near) -> str:
         return "yours to retake"
     if n.why == "passage" and n.beat is not None:
         turns, lost = n.beat
-        return f"{n.holder}'s, matched at {turns}t / {lost} lost: you can move on from it, beat it to take it"
+        take = "beat it to take it" if n.can else "beat it to take it once you have a move"
+        return f"{n.holder}'s, matched at {turns}t / {lost} lost: you can move on from it, {take}"
     if n.can:
         if n.beat is not None:
             turns, lost = n.beat
@@ -401,6 +453,7 @@ _BLOCKED = {
     "no-home": "claim a home first",
     "late-start": "you've lost your way in here, and a game started now won't take it",
     "no-name": "post a score once so the board knows you",
+    "spent": "no moves left for now",
 }
 
 

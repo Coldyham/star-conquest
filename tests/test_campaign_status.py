@@ -434,3 +434,50 @@ def test_a_post_asks_again_at_once_dropping_a_lookup_in_flight(monkeypatch):
     assert watch._request is None
     watch.pump(settings, now=campaign.SETTLE_S + 1, start="")
     assert len(asked) == 2      # long before REFRESH_S
+
+
+MIDNIGHT = NOW + 5 * 60 * MIN + 12 * MIN    # the next day's moves, 5 h 12 min after the answer
+
+
+def test_the_allowance_is_read_from_the_answer_and_absent_on_an_older_board():
+    s = status(left=2, nextAt=MIDNIGHT)
+    assert (s.left, s.next_at) == (2, MIDNIGHT)
+    assert (status().left, status().next_at) == (None, None)
+    assert status(left=True).left is None
+    assert campaign.utc_time(dt.datetime(2026, 12, 2, tzinfo=dt.UTC).timestamp() * 1000) == "00:00 UTC"
+
+
+def test_the_side_panel_carries_the_count_and_says_when_none_are_left():
+    t = 100.0
+    midnight = campaign.utc_time(MIDNIGHT)
+    assert campaign.label(status(left=2, nextAt=MIDNIGHT), t) == "Node 3: open · 2 moves left"
+    assert campaign.label(status(left=1, nextAt=MIDNIGHT), t) == "Node 3: open · 1 move left"
+    mine = {"turns": 25, "lost": 1, "name": "ann"}
+    assert (campaign.label(status(why="own", can=False, beat=mine, left=2), t)
+            == "Node 3: yours, beat 25t / 1 lost · 2 moves left")
+    assert campaign.label(status(why="home-open", kind="home", node=11, left=2), t) == "Home 11: open"
+    for why in ("spent", "own", "passage"):
+        assert (campaign.label(status(why=why, can=False, beat=mine, left=0, nextAt=MIDNIGHT), t)
+                == f"Node 3: no moves left until {midnight}"), why
+    assert campaign.label(status(why="spent", can=False, left=0), t) == "Node 3: no moves left this week"
+
+
+def test_start_is_confirmed_when_a_win_would_spend_a_move_there_isnt():
+    t = 100.0
+    assert campaign.confirm(status(left=1, nextAt=MIDNIGHT), t) is None      # one left: no question
+    assert campaign.confirm(status(why="own", can=False, left=1), t) is None
+    title, lines = confirmed(status(why="spent", can=False, left=0, nextAt=MIDNIGHT), t)
+    assert title == "Campaign node 3"
+    assert lines == ["A win here won't be a campaign move.",
+                     f"You've used this week's moves so far. More arrive at {campaign.utc_time(MIDNIGHT)} "
+                     "(in 5 h 12 min).",
+                     "It still posts as an ordinary score."]
+    _, lines = confirmed(status(why="own", can=False, left=0, nextAt=MIDNIGHT), t)
+    assert lines[0] == "Bettering your score here won't raise the bar."
+    _, lines = confirmed(status(why="passage", can=False, left=0, nextAt=MIDNIGHT), t)
+    assert lines[0] == "A better score here won't take it."
+    _, lines = confirmed(status(why="spent", can=False, left=0), t)
+    assert "no more this week" in lines[1]
+    # A grace move spends nothing: the board sends no count with it.
+    _, lines = confirmed(status(why="grace", graceUntil=NOW + 12 * MIN), t)
+    assert lines[0] == "Post a win within 12 min or it won't be a move."

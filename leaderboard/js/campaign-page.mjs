@@ -2,8 +2,8 @@ import { configured, eq, select } from "./api.mjs";
 import { GAME_URL } from "./config.mjs";
 import { parseWeek, weekAfter, weekBefore, weekParam, weekStart } from "./crowns.mjs";
 import {
-  attemptLines, attemptStatus, canAttempt, fieldCounts, fold, foldWeek, keyOf, nodeRadius, nodeRef, nodeTitle,
-  playerHue, weekHistory, weekQueries,
+  allowance, allowanceText, attemptLines, attemptStatus, canAttempt, fieldCounts, fold, foldWeek, keyOf, nodeRadius, nodeRef, nodeTitle,
+  perDay, playerHue, weekHistory, weekQueries,
 } from "./campaign.mjs";
 import { deflate } from "./deflate-browser.mjs";
 import { challengeSummary, clear, el, mapPageLink, relativeTime, showError, userHref } from "./format.mjs";
@@ -322,7 +322,9 @@ function drawStatus() {
   const left = Math.max(0, weekAfter(week).getTime() - nowMs);
   const days = Math.floor(left / 86400000);
   const hours = Math.floor((left % 86400000) / 3600000);
-  const ends = `Ends in ${days ? `${days}d ` : ""}${hours}h.`;
+  // Your moves left, when this week has an allowance and the campaign is yours.
+  const purse = me && showingMine() ? allowance(graph, state, me, nowMs) : null;
+  const ends = `${purse ? `${allowanceText(purse, nowMs)} ` : ""}Ends in ${days ? `${days}d ` : ""}${hours}h.`;
   if (offersNew() && shown < week_.campaigns.length) {
     statusLine.textContent = `${ends} Every home here is taken: win any home to start ` +
       `${campaignName(week_.campaigns.length)}, a fresh map with its own winner.`;
@@ -620,6 +622,7 @@ async function fetchWeek() {
     }
     graph = rows[0].graph;
     week_ = foldWeek(graph, posted);
+    document.getElementById("intro-allowance").hidden = perDay(graph) === null;
     boards = new Map(games.map((row) => [row.node_id, row.game_key]));
     // Your own campaign first (or the one a home win would seat you in); on a
     // refresh, stay on the campaign and, unless watching "now", the move shown.

@@ -456,7 +456,7 @@ to have posted first.
   way through it exactly as it covers a lost neighbour. Match the new bar to
   get it back.
 - **A tie is not a move.** It changes no holder, makes no capture and no
-  replay frame, and would spend nothing under the proposed allowance.
+  replay frame, and spends nothing from the allowance.
 - **`attemptStatus` says `passage`** on the tied node itself (`can`, since a
   better score still takes it), and `adjacent` on its neighbours.
 
@@ -491,9 +491,10 @@ every week. The live week at the change gained passage (a dot) but no move.
 Big maps on cut nodes (`cut_nodes`) are kept: a tie on one is still a hard
 game, and changing the generator would move every week dealt from now.
 
-## A daily allowance of moves (proposed)
+## A daily allowance of moves (built)
 
-**Proposed 2026-11-05, revised 2026-12-01, not built.** A brake on the Monday
+**Proposed 2026-11-05, built 2026-12-01; on from the first week the worker
+deals once it ships (weeks already stored have no rate).** A brake on the Monday
 sweep that is a count, not a clock, and needs no notification: each UTC day of
 the week adds moves to a player's allowance, unused moves carry forward within
 the week, and a win posted with nothing left is not a move. Taking a node and
@@ -578,42 +579,55 @@ reach.
   started on one remaining move can't all count. Only the first win posted
   spends it, and the game says so (below).
 - **The rate is written into the week's graph** by `tools/campaign.py`
-  (`allowance: {per_day}` beside `nodes`, `GRAPH_VERSION` 2). A week without
-  it folds uncapped, so past weeks never change, and a change of rate never
-  moves a week already dealt.
+  (`allowance: {per_day}` beside `nodes`, `GRAPH_VERSION` 2,
+  `moves_per_day`). A week without it folds uncapped (`perDay` null), so past
+  weeks never change, and a change of rate never moves a week already dealt.
+- **What counts as "only through the grace"** is decided in `fold` as the
+  access check is: a win spends when the player holds the node's neighbour (or
+  has passage through it or a neighbour) at posting; one that is a move only
+  because of a node lost within `GRACE_MS` spends nothing.
+- **A spent-out win is still recorded for passage.** It needed access, so if
+  the holder later changes to a score it ties, it gives passage like any other
+  tie, which is free.
 
 ### Signposting
 
 The allowance is only fair if nobody finds out about it from a win that didn't
 move. Every place that already says whether a win would be a move says this
-too, through `attemptStatus` (a new `why: "spent"`, plus `left`, and `nextAt`
-when it is 0) and `attemptLines`, so the page, the map page and the game word
-it once:
+too, through `attemptStatus` (`left` and `nextAt` on every answer for a named
+player on a capped week; `why: "spent"` where a win would otherwise be a move;
+`can: false` on a `passage` node with nothing left) and `attemptLines`, so the
+page, the map page and the game word it once:
 
-- **The campaign page header**, for a player with a name: "2 moves left · +3
-  at 00:00 UTC (in 5 h 12 min)". At 0, "No moves left today; 3 more at
-  00:00 UTC". Shown all week, not only near the limit, so the count is known
-  before it matters.
-- **The node panel and game.html's note** on a field node that would be a
-  move: "You can make this move (1 of 2 left today)". With none left:
-  "You've used this week's moves so far. A win here won't count until
-  00:00 UTC (in 5 h 12 min)." A node you hold says the same of bettering it:
-  "Beating your score here raises the bar (1 of 2 left today)", and with none
-  left, that it won't until 00:00 UTC.
-- **The game's Start confirm** (`campaign.confirm`, the one modal) asks when a
-  win would spend nothing because there is nothing to spend, on a node you
-  hold as on any other, as it does for
-  `late-start`, and says when the next move arrives. With one move left it
-  doesn't ask, but the modal-free path still shows the count in the side
-  panel.
-- **The side panel reminder** (`main.campaign_tick`) carries the count, and
-  the refresh every `REFRESH_S` catches a move spent elsewhere mid-game:
-  "Your last move was used on node 6. This win won't count until 00:00 UTC."
+- **The campaign page header** (`allowanceText`), for a player with a name,
+  viewing their own campaign: "2 moves left · +4 at 00:00 UTC (in 5 h 12
+  min)." At 0, "No moves left; 4 more at 00:00 UTC (in …)". On Sunday, "1
+  move left, the last of the week." or "No moves left this week." Shown all
+  week, not only near the limit. The intro's "A few moves a day" paragraph
+  shows only on a week that has an allowance.
+- **The node panel and game.html's note** (`attemptLines`): "You can make
+  this move (2 moves left)." With none left: "You've used this week's moves
+  so far, so a win here won't take it until 00:00 UTC (in 5 h 12 min)." A
+  node you hold: "Yours. Bettering your score here raises the bar, using one
+  of your 2 moves left.", and with none left, that it won't until then. A
+  home claim carries no count, since it spends nothing.
+- **The game's Start confirm** (`campaign.confirm`) asks when a win would be a
+  move but for the allowance (`campaign.broke`: `spent`, `own` or `passage`
+  with `left` 0), and says when the next moves arrive. With one move left it
+  doesn't ask.
+- **The side panel reminder** (`campaign.label`) carries the count ("Node 3:
+  open · 2 moves left"), or "Node 3: no moves left until 00:00 UTC"; the
+  refresh every `REFRESH_S` catches a move spent elsewhere mid-game. The
+  proposal's "Your last move was used on node 6" was not built: the answer
+  doesn't say where the move went.
+- **The win screen's map** says "no moves left for now" on a node that would
+  otherwise be open (`_BLOCKED["spent"]`), and a passage node "beat it to take
+  it once you have a move".
 - **Never a countdown to the minute beside the grace's.** That was the
   cooldown's failure ("post within 12 min" next to "plays in 40"). The grace
   line stays the one timer, and the allowance always reads as a count with a
-  time of day ("at 00:00 UTC"), not a second clock. When the grace applies,
-  only the grace line shows, since a grace move spends nothing.
+  time of day ("at 00:00 UTC"), not a second clock. A grace answer carries no
+  `left`, since a grace move spends nothing.
 
 ### Left to decide
 
@@ -633,15 +647,16 @@ it once:
   a node pay equally. Whether a retake of your own lost node (outside the
   grace) should be cheaper is open.
 
-### What building it would touch
+### Where it lives
 
-`fold` (count spent moves per player against the graph's `allowance`; a skipped
-move changes nothing, like a win without access), `attemptStatus` and
-`attemptLines` (the `spent` reason, `left`, `nextAt`), the campaign page's
-header, `NOT_A_MOVE`, `starconquest/campaign.py` (`Status` and `confirm` read
-the new fields; the reminder text), `tools/campaign.py` (write `allowance`,
-`GRAPH_VERSION` 2), and tests in `leaderboard/tests/campaign.test.mjs` and
-`tests/test_campaign.py`, including a version-1 week folding as before.
+`fold` (`spent`, `earned`, `perDay`), `allowance`, `attemptStatus`,
+`attemptLines` and `allowanceText` in `leaderboard/js/campaign.mjs`; the page
+header and intro (`campaign-page.mjs`, `campaign.html`);
+`starconquest/campaign.py` (`Status.left`/`next_at`, `broke`, `confirm`,
+`label`, `_says`); `tools/campaign.py` (`moves_per_day`, `GRAPH_VERSION` 2).
+Tests: `leaderboard/tests/campaign.test.mjs` (a week without an allowance
+folds uncapped), `campaign-function.test.mjs`, `tests/test_campaign.py`,
+`tests/test_campaign_status.py`.
 
 ## Parallel campaigns, friends' campaigns and the week's best
 
@@ -704,7 +719,7 @@ Parallel campaigns answer it.
 - **Each campaign folds only its players' scores** (`foldWeek`): their field
   scores and each player's one home claim, so a home win refused earlier never
   counts later. A record set in campaign 2 never takes a node from its holder
-  in campaign 1. Captures, grace, passage and (if built) the allowance work per
+  in campaign 1. Captures, grace, passage and the allowance work per
   campaign unchanged, and a week with one campaign folds exactly as `fold` did,
   so no past week moves.
 - **Someone with no home is asked about the campaign a home win would seat them

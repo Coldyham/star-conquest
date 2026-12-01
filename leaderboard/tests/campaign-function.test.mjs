@@ -175,3 +175,13 @@ test("the game says which game is asking, and only the grace hears it", async ()
     globalThis.fetch = realFetch;
   }
 });
+
+test("on a week with an allowance the answer counts the moves left, here and around", () => {
+  const capped = { ...graph, allowance: { per_day: 1 } };
+  const scores = [at(0, "ann", 10, 40), at(20, "ann", 0, 30)];
+  const reply = answer(capped, scores, capped.nodes[1], "ann", T0 + 30 * MIN);
+  assert.deepEqual([reply.status.can, reply.status.why, reply.status.left, reply.status.nextAt],
+    [false, "spent", 0, T0 + 24 * 60 * MIN]);
+  assert.equal(reply.around.nodes.find((n) => n.id === 1).status.why, "spent");
+  assert.equal(answer(graph, scores, graph.nodes[1], "ann", T0 + 30 * MIN).status.left, null);
+});
