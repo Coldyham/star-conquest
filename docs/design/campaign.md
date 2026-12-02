@@ -564,6 +564,23 @@ but the extra cost lands on contested weeks, where the choice between taking
 and holding matters, and the whole board (12 of 28 a week) stays easily in
 reach.
 
+Recounted 2026-12-02 through today's `fold` (uncapped, field captures and
+raised bars as spends, the 30 Nov week to the end of Tuesday), which counts a
+few moves differently from the first count above: 184 spends with defence
+free, 211 with it charged (27 raised bars). Refused, banked and first-order:
+
+| Rate (banked) | Defence free | Defence spends one |
+|---|---|---|
+| 3 a day | 39 | 59 |
+| 4 a day | 20 | 35 |
+| 5 a day | 12 | 21 |
+| 6 a day | 7 | 13 |
+
+At 5 a day with defence charged, every refusal falls in a contested week (1 on
+2 Nov, 3 on 16 Nov, 8 on 23 Nov, 9 on 30 Nov's Monday and Tuesday); the
+one-player weeks refuse nothing. It is the step to take if 4 feels too tight in
+playtests, or if more players spend more of the week trading nodes back.
+
 ### The rule
 
 - **The allowance is banked.** After day *d* of the week (Monday is day 1,
