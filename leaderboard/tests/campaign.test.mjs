@@ -97,13 +97,31 @@ test("passage goes with the holder: a new holder's score is a new bar", () => {
   assert.equal(taken.lostAt.has("bo|2"), false);   // bo didn't lose a way in; they took the node
 });
 
-test("a tie is not a move, and says so in the node's lines", () => {
+test("a tie takes nothing, and says so in the node's lines", () => {
   const state = fold(graph, [...walled(), win("bo", 2, 20, 1)]);
   assert.deepEqual(state.captures.map((c) => c.nodeId), [10, 0, 1, 2, 11]);
   assert.equal(state.standings.find((row) => row.key === "bo").fields, 0);
   const lines = attemptLines(attemptStatus(graph, state, 2, "bo")).map((line) => line.text);
   assert.match(lines[0], /matched ann here, so you can move on from it/);
   assert.match(lines[1], /Beat 20 turns · 1 lost to take it/);
+});
+
+test("a tie that gives passage is in the week's history, with the passage it gave", () => {
+  const scores = [...walled(), win("bo", 2, 20, 1), win("bo", 2, 20, 1), win("bo", 1, 25)];
+  const state = fold(graph, scores);
+  assert.deepEqual(state.moves.map((m) => [m.nodeId, m.taker, m.from, Boolean(m.tie)]), [
+    [10, "ann", null, false], [0, "ann", null, false], [1, "ann", null, false], [2, "ann", null, false],
+    [11, "bo", null, false], [2, "bo", "ann", true], [1, "bo", "ann", false],
+  ]);  // posting the same tie again is no second move
+  const frames = weekHistory(graph, scores);
+  assert.equal(frames.length, state.moves.length);
+  assert.equal(frames[4].passage.has(2), false);           // before the tie
+  assert.deepEqual([...frames[5].passage.get(2).keys()], ["bo"]);
+  assert.equal(frames[5].holders.get(2).name, "ann");      // the tie leaves the node ann's
+  // A raised bar ends passage on the map, but the tie's frame keeps what it gave.
+  const raised = [...walled(), win("bo", 2, 20, 1), win("ann", 2, 19, 1)];
+  assert.ok(weekHistory(graph, raised)[5].passage.get(2).has("bo"));
+  assert.equal(fold(graph, raised).passage.has(2), false);
 });
 
 test("bettering your own node raises the bar an attacker must clear", () => {

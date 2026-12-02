@@ -79,9 +79,11 @@ let axis = (() => {
 })();
 /** Who held what at the scrubber's moment. */
 const holdersNow = () => (live() ? state.holders : pos ? frames[pos - 1].holders : new Map());
-// Who has passage through a node (a tie with its holder): the live map only,
-// since the replay's frames are captures and a tie makes none.
-const passersNow = (nodeId) => (live() ? [...(state.passage?.get(nodeId)?.values() || [])] : []);
+/** Who had passage through a node (a tie with its holder) at the scrubber's moment. */
+const passersNow = (nodeId) => {
+  const passage = live() ? state.passage : pos ? frames[pos - 1].passage : null;
+  return [...(passage?.get(nodeId)?.values() || [])];
+};
 
 const dayLabel = (date) =>
   date.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
@@ -234,13 +236,15 @@ function drawStandings() {
 }
 
 function drawFeed() {
-  const moves = [...state.captures].reverse();
+  const moves = [...state.moves].reverse();
   clear(feedBox).append(moves.length
     ? el("ol", { class: "steals" }, moves.map((move) => el("li", { class: "steal" }, [
       el("a", { href: userHref([move.taker]), text: move.taker }),
-      move.from
-        ? [` took ${refOf(move.nodeId)} from `, el("a", { href: userHref([move.from]), text: move.from })]
-        : ` claimed ${refOf(move.nodeId)}`,
+      move.tie
+        ? [" matched ", el("a", { href: userHref([move.from]), text: move.from }), ` on ${refOf(move.nodeId)}, passage through it`]
+        : move.from
+          ? [` took ${refOf(move.nodeId)} from `, el("a", { href: userHref([move.from]), text: move.from })]
+          : ` claimed ${refOf(move.nodeId)}`,
       `, ${move.turns} turns · ${move.lost} lost `,
       el("span", { class: "when", text: relativeTime(new Date(move.at).toISOString()) }),
     ].flat())))
@@ -339,9 +343,13 @@ const homeName = (nodeId) => nodeOf(nodeId).name ?? String(nodeId);
 const momentLabel = (ms) => new Date(ms).toLocaleString(undefined,
   { weekday: "short", hour: "2-digit", minute: "2-digit" });
 /** One move in a sentence, for the replay's caption. */
-const moveText = (move) => (move.from
-  ? `${move.taker} took ${refOf(move.nodeId)} from ${move.from} (${move.turns} turns · ${move.lost} lost)`
-  : `${move.taker} claimed ${refOf(move.nodeId)} (${move.turns} turns · ${move.lost} lost)`);
+const moveText = (move) => {
+  const score = `(${move.turns} turns · ${move.lost} lost)`;
+  if (move.tie) return `${move.taker} matched ${move.from} on ${refOf(move.nodeId)} ${score}: passage through it`;
+  return move.from
+    ? `${move.taker} took ${refOf(move.nodeId)} from ${move.from} ${score}`
+    : `${move.taker} claimed ${refOf(move.nodeId)} ${score}`;
+};
 
 /** The week's first and last instants on the chart: Monday to now, or to the close. */
 function span() {

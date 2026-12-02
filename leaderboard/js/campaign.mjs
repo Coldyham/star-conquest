@@ -23,7 +23,9 @@
 //   lost, posted with access, leaves the node theirs but lets the matcher move
 //   on from it as if they held it. A tie is always possible where a better
 //   score may not be, so no score can wall a player in. The holder bettering
-//   their score ends it, and that loss starts the grace like any other.
+//   their score ends it, and that loss starts the grace like any other. A tie
+//   that gives passage is a move in the week's history (`moves`), though it
+//   takes nothing.
 // - Anything else is still an ordinary leaderboard score. It just isn't a move.
 //
 // No DOM and no fetch, so tests/ and the game's endpoint
@@ -73,10 +75,12 @@ function inOrder(scores) {
  * @returns {holders: Map<nodeId, {key, name, turns, lost, since}>,
  *           passage: Map<nodeId, Map<playerKey, {key, name, since}>> (a tie with the holder),
  *           homes: Map<playerKey, nodeId>, captures: [{nodeId, taker, from, turns, lost, at}],
+ *           moves: captures and ties in order, a tie being {..., from: the holder, tie: true},
  *           lostAt: Map<"key|nodeId", ms>, standings: [{key, name, fields, home}]}
  *
- * `onMove(capture, holders)` is called after each capture, with `holders` as
- * it stands then (weekHistory's hook; nothing else needs it).
+ * `onMove(move, holders, passage)` is called after each move (a capture, or a
+ * tie that gives passage), with `holders` and `passage` as they stand then
+ * (weekHistory's hook; nothing else needs it).
  */
 export function fold(graph, scores, { onMove = null } = {}) {
   const kind = new Map(graph.nodes.map((node) => [node.id, node.kind]));
@@ -87,9 +91,10 @@ export function fold(graph, scores, { onMove = null } = {}) {
   const fields = new Map();     // playerKey -> field nodes held
   const reached = new Map();    // playerKey -> when they reached that count
   const lostAt = new Map();     // "playerKey|nodeId" -> when they last lost it (or passage through it)
-  const passage = new Map();    // nodeId -> Map<playerKey, {key, name, since}>
+  let passage = new Map();      // nodeId -> Map<playerKey, {key, name, since}>
   const best = new Map();       // nodeId -> Map<playerKey, their best win posted with access>
   const captures = [];
+  const moves = [];
 
   // Held it (or passage through it) now, or lost it no earlier than `since`.
   const heldSince = (key, nodeId, since) =>
@@ -101,18 +106,24 @@ export function fold(graph, scores, { onMove = null } = {}) {
     if (!mine || compareScores(score, mine) < 0) best.get(nodeId).set(key, score);
   };
   // Passage on `nodeId` after its holder or bar changed at `at`: everyone
-  // whose best ties the holder's exactly; anyone it no longer covers lost it then.
+  // whose best ties the holder's exactly; anyone it no longer covers lost it
+  // then. Returns who newly has it.
   const repass = (nodeId, at) => {
     const held = holders.get(nodeId);
     const before = passage.get(nodeId) || new Map();
     const after = new Map();
+    const fresh = [];
     for (const [key, score] of best.get(nodeId) || []) {
       if (key === held.key || compareScores(score, held) !== 0) continue;
+      if (!before.has(key)) fresh.push(key);
       after.set(key, before.get(key) || { key, name: score.user_name, since: at });
     }
     for (const key of before.keys()) if (!after.has(key) && key !== held.key) lostAt.set(`${key}|${nodeId}`, at);
+    // A new map rather than an edit, so weekHistory's frames can keep a shallow copy.
+    passage = new Map(passage);
     if (after.size) passage.set(nodeId, after);
     else passage.delete(nodeId);
+    return fresh;
   };
   const bump = (key, by, at) => {
     fields.set(key, (fields.get(key) || 0) + by);
@@ -133,7 +144,8 @@ export function fold(graph, scores, { onMove = null } = {}) {
       holders.set(nodeId, entry);
       homes.set(key, nodeId);
       captures.push({ nodeId, taker: score.user_name, from: null, turns: score.turns, lost: score.lost, at });
-      onMove?.(captures.at(-1), holders);
+      moves.push(captures.at(-1));
+      onMove?.(captures.at(-1), holders, passage);
       continue;
     }
 
@@ -152,7 +164,12 @@ export function fold(graph, scores, { onMove = null } = {}) {
     if (![nodeId, ...links.get(nodeId)].some((other) => heldSince(key, other, since))) continue;
     record(nodeId, key, score);
     if (held && compareScores(score, held) >= 0) {
-      repass(nodeId, at);
+      // A tie is a move when it gives passage the matcher didn't have.
+      // Posting the same tie again, or a worse score, is not.
+      if (repass(nodeId, at).includes(key)) {
+        moves.push({ nodeId, taker: score.user_name, from: held.name, turns: score.turns, lost: score.lost, at, tie: true });
+        onMove?.(moves.at(-1), holders, passage);
+      }
       continue;
     }
     holders.set(nodeId, entry);
@@ -163,7 +180,8 @@ export function fold(graph, scores, { onMove = null } = {}) {
     }
     repass(nodeId, at);
     captures.push({ nodeId, taker: score.user_name, from: held ? held.name : null, turns: score.turns, lost: score.lost, at });
-    onMove?.(captures.at(-1), holders);
+    moves.push(captures.at(-1));
+    onMove?.(captures.at(-1), holders, passage);
   }
 
   const players = new Set([...homes.keys(), ...[...fields].filter(([, n]) => n > 0).map(([k]) => k)]);
@@ -172,7 +190,7 @@ export function fold(graph, scores, { onMove = null } = {}) {
     .sort((a, b) =>
       b.fields - a.fields || (reached.get(a.key) || 0) - (reached.get(b.key) || 0) ||
       a.name.localeCompare(b.name));
-  return { holders, passage, homes, captures, lostAt, standings };
+  return { holders, passage, homes, captures, moves, lostAt, standings };
 }
 
 /**
@@ -276,16 +294,19 @@ export function weekBest(graph, scores) {
 }
 
 /**
- * The week move by move, for the page's replay: one frame per capture, each
- * `{move, holders}` with `holders` the map as it stood just after that move.
- * Derived from the same fold, so the replay can never disagree with the map,
- * and nothing about it is stored. A holder bettering their own score is not a
- * move and makes no frame.
+ * The week move by move, for the page's replay: one frame per move (a capture,
+ * or a tie that gave passage: `move.tie`), each `{move, holders, passage}` as
+ * the map stood just after that move. Derived from the same fold, so the
+ * replay can never disagree with the map, and nothing about it is stored. A
+ * holder bettering their own score is not a move and makes no frame.
  */
 export function weekHistory(graph, scores) {
   const frames = [];
-  // fold replaces a holder's entry rather than editing it, so a shallow copy is a snapshot.
-  fold(graph, scores, { onMove: (move, holders) => frames.push({ move, holders: new Map(holders) }) });
+  // fold replaces a holder's entry and passage's map rather than editing
+  // either, so a shallow copy of holders, and passage as it is, are snapshots.
+  fold(graph, scores, {
+    onMove: (move, holders, passage) => frames.push({ move, holders: new Map(holders), passage }),
+  });
   return frames;
 }
 
