@@ -452,8 +452,13 @@ to have posted first.
   stamped in `lostAt` at that moment, so the grace covers a game already under
   way through it exactly as it covers a lost neighbour. Match the new bar to
   get it back.
-- **A tie is not a move.** It changes no holder, makes no capture and no
-  replay frame, and would spend nothing under the proposed allowance.
+- **A tie takes nothing.** It changes no holder and makes no capture, and
+  would spend nothing under the proposed allowance. It is still a move in the
+  week's history (2026-12-02): a tie that gives passage the matcher didn't
+  have is in `fold`'s `moves` (`tie: true`, `from` the holder) and makes a
+  replay frame and a feed line ("matched … on …"), since a dot that appears
+  with no move to explain it reads as a bug. Posting the same tie again is no
+  second move.
 - **`attemptStatus` says `passage`** on the tied node itself (`can`, since a
   better score still takes it), and `adjacent` on its neighbours.
 
@@ -472,8 +477,10 @@ every week. The live week at the change gained passage (a dot) but no move.
   centred over the node (`campaignmap.dotSpots`, `node.dots`). Any number fits:
   the arc widens. `PAD` grew from 40 to 48 so the biggest node's dots stay in
   the frame.
-- **The live map only.** The replay's frames are captures and a tie makes none,
-  so a scrubbed map draws no dots rather than wrong ones.
+- **On the replay too.** Each frame carries `passage` as it stood after
+  that move (`weekHistory`; `fold` replaces the map rather than editing it), so
+  a scrubbed map draws the dots of its moment. Before 2026-12-02 frames were
+  captures only and the scrubbed map drew no dots.
 - **The node panel** names the matchers, and `attemptLines` tells a matcher
   they can move on from it but it stays the holder's.
 - **The game's win screen** draws the neighbourhood after a tie too
