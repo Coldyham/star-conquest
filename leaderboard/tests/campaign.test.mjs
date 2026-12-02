@@ -354,13 +354,16 @@ test("a week is read as its graph and its moves in fold's order", () => {
 test("the replay has a frame per move, each the map as it stood then", () => {
   const scores = [
     win("ann", 10, 40), win("ann", 0, 30), win("ann", 1, 30),
-    win("ann", 1, 20),                      // bettering her own: not a move
+    win("ann", 1, 20),                      // bettering her own: a move that takes nothing
     win("bo", 11, 40), win("bo", 2, 30), win("bo", 1, 15),
   ];
   const frames = weekHistory(graph, scores);
   const final = fold(graph, scores);
-  assert.deepEqual(frames.map((f) => f.move), final.captures);
+  assert.deepEqual(frames.map((f) => f.move), final.moves);
+  assert.deepEqual(final.moves.filter((m) => !m.raise), final.captures);
   assert.equal(frames[2].holders.get(1).name, "ann");
+  assert.ok(frames[3].move.raise);
+  assert.equal(frames[3].holders.get(1).turns, 20);
   assert.equal(frames[2].holders.has(2), false);
   assert.equal(frames.at(-1).holders.get(1).name, "bo");
   for (const [node, held] of final.holders) assert.equal(frames.at(-1).holders.get(node).key, held.key);
@@ -508,6 +511,8 @@ test("raising the bar on your own node spends a move; with none left it raises n
   const state = fold(capped, [when(1, "ann", 10, 40), when(2, "ann", 0, 30), when(3, "ann", 0, 20), when(4, "ann", 0, 10)]);
   assert.equal(state.holders.get(0).turns, 20);
   assert.equal(state.spent.get("ann"), 2);
+  // The raise that spent the move is in the history; the one with none left isn't.
+  assert.deepEqual(state.moves.filter((m) => m.raise).map((m) => m.turns), [20]);
 });
 
 test("a tie and a grace move spend nothing", () => {

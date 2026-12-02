@@ -25,7 +25,7 @@
 //   score may not be, so no score can wall a player in. The holder bettering
 //   their score ends it, and that loss starts the grace like any other. A tie
 //   that gives passage is a move in the week's history (`moves`), though it
-//   takes nothing.
+//   takes nothing, and so is the holder bettering their own score.
 // - A week dealt with an *allowance* (`graph.allowance.per_day`) caps the
 //   moves: each UTC day of the week adds per_day, unused ones carry forward
 //   within the week, and taking a field node or bettering your own score there
@@ -116,12 +116,13 @@ function inOrder(scores) {
  * @returns {holders: Map<nodeId, {key, name, turns, lost, since}>,
  *           passage: Map<nodeId, Map<playerKey, {key, name, since}>> (a tie with the holder),
  *           homes: Map<playerKey, nodeId>, captures: [{nodeId, taker, from, turns, lost, at}],
- *           moves: captures and ties in order, a tie being {..., from: the holder, tie: true},
+ *           moves: captures, ties and raised bars in order, a tie being
+ *             {..., from: the holder, tie: true}, a raised bar {..., raise: true},
  *           lostAt: Map<"key|nodeId", ms>, spent: Map<playerKey, moves spent>,
  *           standings: [{key, name, fields, home}]}
  *
- * `onMove(move, holders, passage)` is called after each move (a capture, or a
- * tie that gives passage), with `holders` and `passage` as they stand then
+ * `onMove(move, holders, passage)` is called after each move (a capture, a
+ * tie that gives passage, or a holder bettering their own score), with `holders` and `passage` as they stand then
  * (weekHistory's hook; nothing else needs it).
  */
 export function fold(graph, scores, { onMove = null } = {}) {
@@ -205,6 +206,8 @@ export function fold(graph, scores, { onMove = null } = {}) {
       if (compareScores(score, held) < 0 && spend(key, at)) {
         holders.set(nodeId, { ...entry, since: held.since });
         repass(nodeId, at);
+        moves.push({ nodeId, taker: score.user_name, from: null, turns: score.turns, lost: score.lost, at, raise: true });
+        onMove?.(moves.at(-1), holders, passage);
       }
       continue;
     }
@@ -350,10 +353,10 @@ export function weekBest(graph, scores) {
 
 /**
  * The week move by move, for the page's replay: one frame per move (a capture,
- * or a tie that gave passage: `move.tie`), each `{move, holders, passage}` as
- * the map stood just after that move. Derived from the same fold, so the
- * replay can never disagree with the map, and nothing about it is stored. A
- * holder bettering their own score is not a move and makes no frame.
+ * a tie that gave passage: `move.tie`, or a holder bettering their own score:
+ * `move.raise`), each `{move, holders, passage}` as the map stood just after
+ * that move. Derived from the same fold, so the replay can never disagree with
+ * the map, and nothing about it is stored.
  */
 export function weekHistory(graph, scores) {
   const frames = [];

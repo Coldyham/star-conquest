@@ -237,10 +237,12 @@ play/step buttons, and under the standings is a stacked chart of field nodes
 held over time. Both are worked out from the same `fold`, never stored:
 
 - **One frame per move** (`campaign.weekHistory`): `fold`'s `onMove` hook
-  snapshots `holders` after each capture. `fold` replaces a holder's entry
+  snapshots `holders` after each move. `fold` replaces a holder's entry
   rather than editing it, so a shallow copy of the map is the whole snapshot.
-  A holder bettering their own score is not a move and makes no frame. The
-  last frame is the live map, so the replay can't disagree with it.
+  A holder bettering their own score is a move with a frame (`raise`), since
+  it spends one from the allowance, so the replay shows every move a player
+  spent and what they have left is easy to count (2026-12-02). The last frame
+  is the live map, so the replay can't disagree with it.
 - **"Now" is the end of the scrubber, and only there is the page live**: the
   cyan "you can attempt" rings and the attempt note appear only at "now". A
   past frame shows who held what then, rings the node that move changed in

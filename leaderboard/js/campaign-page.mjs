@@ -242,7 +242,9 @@ function drawFeed() {
       el("a", { href: userHref([move.taker]), text: move.taker }),
       move.tie
         ? [" matched ", el("a", { href: userHref([move.from]), text: move.from }), ` on ${refOf(move.nodeId)}, passage through it`]
-        : move.from
+        : move.raise
+          ? ` raised the bar on ${refOf(move.nodeId)}`
+          : move.from
           ? [` took ${refOf(move.nodeId)} from `, el("a", { href: userHref([move.from]), text: move.from })]
           : ` claimed ${refOf(move.nodeId)}`,
       `, ${move.turns} turns · ${move.lost} lost `,
@@ -348,6 +350,7 @@ const momentLabel = (ms) => new Date(ms).toLocaleString(undefined,
 const moveText = (move) => {
   const score = `(${move.turns} turns · ${move.lost} lost)`;
   if (move.tie) return `${move.taker} matched ${move.from} on ${refOf(move.nodeId)} ${score}: passage through it`;
+  if (move.raise) return `${move.taker} raised the bar on ${refOf(move.nodeId)} ${score}`;
   return move.from
     ? `${move.taker} took ${refOf(move.nodeId)} from ${move.from} ${score}`
     : `${move.taker} claimed ${refOf(move.nodeId)} ${score}`;
