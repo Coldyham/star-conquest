@@ -44,6 +44,16 @@ def test_week_start_is_the_monday_in_utc():
     assert campaign.week_start(sunday_late + dt.timedelta(minutes=1)) == dt.date(2026, 10, 5)
 
 
+def test_next_weeks_map_is_made_from_sunday():
+    saturday_late = dt.datetime(2026, 10, 3, 23, 59, tzinfo=dt.UTC)
+    assert campaign.weeks_to_make(saturday_late) == [START]
+    next_week = dt.date(2026, 10, 5)
+    sunday = saturday_late + dt.timedelta(minutes=1)
+    assert campaign.weeks_to_make(sunday) == [START, next_week]
+    assert campaign.weeks_to_make(sunday + dt.timedelta(hours=23, minutes=59)) == [START, next_week]
+    assert campaign.weeks_to_make(dt.datetime(2026, 10, 5, 0, 17, tzinfo=dt.UTC)) == [next_week]
+
+
 def test_the_map_scales_with_last_weeks_players():
     assert campaign.home_count(0) == campaign.HOMES_MIN
     assert campaign.home_count(6) == 8

@@ -41,14 +41,16 @@ def board():
                           "-f", str(AUTH_STUB), "-f", str(SCHEMA)],
                          capture_output=True, text=True, check=False)
     assert out.returncode == 0, out.stderr
-    # Seeds 1-3 are this week's nodes, 4 last week's; 9 is on no campaign. The
+    # Seeds 1-3 are this week's nodes, 4 last week's; next week's is made, with
+    # no nodes; 9 is on no campaign. The
     # game rows are browser-written (`6`, not the worker's `6.0`).
     _psql(f"""
       insert into campaigns (week_start, graph) values
         ({_THIS_WEEK}, jsonb_build_object('nodes',
            jsonb_build_array({_node(0, 1)}, {_node(1, 2)}, {_node(2, 3)}), 'lanes', '[]'::jsonb)),
         ({_THIS_WEEK} - 7, jsonb_build_object('nodes',
-           jsonb_build_array({_node(0, 4)}), 'lanes', '[]'::jsonb));
+           jsonb_build_array({_node(0, 4)}), 'lanes', '[]'::jsonb)),
+        ({_THIS_WEEK} + 7, jsonb_build_object('nodes', '[]'::jsonb, 'lanes', '[]'::jsonb));
       -- Seed 5 is today's daily, 6 yesterday's, 7 tomorrow's (already made),
       -- all boards (a row with no kind is one); 8 is today's puzzle.
       insert into dailies (day, settings, spec, probes, rules_version)
@@ -138,6 +140,12 @@ def test_the_public_reads_a_daily_only_once_its_day_has_started(board):
     # Tomorrow's row is there for the worker, whose key bypasses row security
     # (Supabase's service_role; the owner here).
     assert _psql("select count(*) from dailies", board).strip() == "4"
+
+
+def test_the_public_reads_a_campaign_week_only_once_it_has_started(board):
+    rows = _psql(f"set role anon; select week_start - {_THIS_WEEK} from campaigns order by week_start", board)
+    assert rows.splitlines() == ["-7", "0"]
+    assert _psql("select count(*) from campaigns", board).strip() == "3"
 
 
 def test_a_day_holds_one_daily_of_each_kind(board):

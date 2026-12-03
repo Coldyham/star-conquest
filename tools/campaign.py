@@ -14,12 +14,14 @@ was made, the "?" nodes are random rolls, and the layout comes from the game's
 own ``mapgen``. Who holds what is a replay of the week's posted scores, done by
 the page (``leaderboard/js/campaign.mjs``) over the ``campaign_scores`` view.
 
-Runs hourly on the same job as the bot column and does nothing once the week's
-row exists, so a missed hour can never skip a week:
+Runs hourly on the same job as the bot column. It makes this week's if it is
+missing and, from Sunday 00:00 UTC, next week's too, so a week is normally
+stored a day before it starts (hidden from the public until then, as a daily
+is) and a patchy hour or two can never leave Monday without one:
 
     export SUPABASE_URL=https://<project>.supabase.co
     export SUPABASE_SECRET_KEY=sb_secret_...
-    uv run python tools/campaign.py              # this week's, if not made yet
+    uv run python tools/campaign.py              # this week's and, on Sunday, next week's
     uv run python tools/campaign.py --dry-run    # print it, store nothing
     uv run python tools/campaign.py --week 2026-10-05
 
@@ -61,6 +63,7 @@ HOME_OFFSET = 110.0           # world units a home sits outside its edge node
 MYSTERY_MAX_NODES = config.STANDARD_MAX_NODES
 FAMILY_MAX_NODES = config.STANDARD_MAX_NODES   # a config past this is never a node
 SEED_TRIES = 50
+MAKE_AHEAD = dt.timedelta(days=1)   # next week's map is made from Sunday 00:00 UTC
 FIRST_MOVE_TURNS = 10         # a node's home must match the average neutral garrison by then
 # Extra lanes past the MST, as a fraction of it: half again a game board's 0.4.
 # At 0.4 a 12-node field averaged 4.5 cut nodes (a node every route through it
@@ -82,6 +85,15 @@ def week_start(now: dt.datetime) -> dt.date:
     """The Monday (UTC) of the week ``now`` falls in."""
     day = now.astimezone(dt.UTC).date()
     return day - dt.timedelta(days=day.weekday())
+
+
+def weeks_to_make(now: dt.datetime) -> list[dt.date]:
+    """This week's Monday and, once ``now`` is within ``MAKE_AHEAD`` of the
+    next, that one too."""
+    this = week_start(now)
+    following = this + dt.timedelta(days=7)
+    ahead = dt.datetime.combine(following, dt.time(), dt.UTC) - now <= MAKE_AHEAD
+    return [this, following] if ahead else [this]
 
 
 def home_count(active: int) -> int:
@@ -391,9 +403,12 @@ def name_nodes(nodes: list[dict], rng: random.Random, craters=None) -> None:
                         "approved": crater.approved}
 
 
-def active_players(api: Supabase, start: dt.date) -> int:
-    """Distinct players with a counted score in the week before ``start``."""
-    lo, hi = (start - dt.timedelta(days=7)).isoformat(), start.isoformat()
+def active_players(api: Supabase, start: dt.date, today: dt.date) -> int:
+    """Distinct players with a counted score in the seven days before ``start``,
+    or before ``today`` for a week made ahead, while the week before it still
+    has a day to run."""
+    end = min(start, today)
+    lo, hi = (end - dt.timedelta(days=7)).isoformat(), end.isoformat()
     rows = api.select("counted_scores",   # dates: a '+00:00' offset would need escaping
                       f"select=user_id&submitted_at=gte.{lo}&submitted_at=lt.{hi}&order=id.asc")
     return len({row["user_id"] for row in rows})
@@ -401,7 +416,8 @@ def active_players(api: Supabase, start: dt.date) -> int:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("--week", help="the week's Monday (YYYY-MM-DD); default this week")
+    parser.add_argument("--week", help="make only this week (its Monday, YYYY-MM-DD); "
+                        "default this week's and, from Sunday, next week's")
     parser.add_argument("--dry-run", action="store_true", help="print the graph, store nothing")
     return parser.parse_args(argv)
 
@@ -412,33 +428,39 @@ def main(argv: list[str] | None = None) -> int:
     if not url or not key:
         print(MISSING_CREDENTIALS, file=sys.stderr)
         return 2
-    start = (week_start(dt.datetime.fromisoformat(args.week).replace(tzinfo=dt.UTC))
-             if args.week else week_start(dt.datetime.now(dt.UTC)))
+    now = dt.datetime.now(dt.UTC)
+    weeks = ([week_start(dt.datetime.fromisoformat(args.week).replace(tzinfo=dt.UTC))]
+             if args.week else weeks_to_make(now))
     api = Supabase(url, key)
-    if api.select("campaigns", f"select=week_start&week_start=eq.{start.isoformat()}"):
-        print(f"campaign for {start} already exists — nothing to do")
-        return 0
+    games = None
+    for start in weeks:
+        if api.select("campaigns", f"select=week_start&week_start=eq.{start.isoformat()}"):
+            print(f"campaign for {start} already exists — nothing to do")
+            continue
+        if games is None:
+            games = api.select("games", "select=game_key,settings_json,seed,first_seen_at&order=game_key.asc")
+        make_week(api, start, games, active_players(api, start, now.date()), args.dry_run)
+    return 0
 
-    games = api.select("games", "select=game_key,settings_json,seed,first_seen_at&order=game_key.asc")
-    active = active_players(api, start)
+
+def make_week(api: Supabase, start: dt.date, games: list[dict], active: int, dry_run: bool) -> None:
     graph = build_campaign(start, games, active, random.Random())
     fields = sum(1 for n in graph["nodes"] if n["kind"] == "field")
     print(f"campaign {start}: {active} active last week -> {fields} field nodes, "
           f"{len(graph['nodes']) - fields} homes, {len(graph['lanes'])} lanes, "
           f"{graph['allowance']['per_day']} moves a day")
-    if args.dry_run:
+    if dry_run:
         print(json.dumps(graph, indent=1)[:4000])
         print("dry run — nothing written")
-        return 0
+        return
     try:
         api.insert("campaigns", [{"week_start": start.isoformat(), "graph": graph}])
     except ApiError as err:
         if "409" in str(err) or "23505" in str(err):   # another run beat us to it
             print(f"campaign for {start} was written by another run")
-            return 0
+            return
         raise
     print("stored")
-    return 0
 
 
 if __name__ == "__main__":

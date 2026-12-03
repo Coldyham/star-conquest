@@ -22,8 +22,9 @@ campaign fleets proposal (decided against). Split out of
   `js/crowns.mjs` only orders rows; `tests/test_crowns_sql.py` runs the SQL
   against a real Postgres when `SC_TEST_PG` is set.
 - **The weekly campaign stores its map and derives its state.**
-  `tools/campaign.py` (the hourly worker; a no-op once the week's row exists)
-  writes one `campaigns` row per Monday-to-Monday UTC week: field nodes laid
+  `tools/campaign.py` (the hourly worker; it makes a week from the Sunday
+  before, hidden from the public until its Monday, and is a no-op once the row
+  exists) writes one `campaigns` row per Monday-to-Monday UTC week: field nodes laid
   out by `mapgen` with half again a game board's extra lanes
   (`FIELD_EXTRA_EDGE_FRACTION`), each an unplayed seed on an existing non-hand-drawn config
   of at most `config.STANDARD_MAX_NODES` systems (`FAMILY_MAX_NODES`: one
