@@ -18,7 +18,20 @@
 //   without access gets none (`startedWithAccess`). An
 //   unheld node falls to any such win; a held one only to a strictly better
 //   result (fewer turns, then fewer lost), so a tie defends. The holder
-//   bettering their own score raises the bar.
+//   bettering their own score fortifies the node.
+// - A tie gives *passage*: a win that exactly matches the holder's turns and
+//   lost, posted with access, leaves the node theirs but lets the matcher move
+//   on from it as if they held it. A tie is always possible where a better
+//   score may not be, so no score can wall a player in. The holder bettering
+//   their score ends it, and that loss starts the grace like any other. A tie
+//   that gives passage is a move in the week's history (`moves`), though it
+//   takes nothing, and so is the holder bettering their own score.
+// - A week dealt with an *allowance* (`graph.allowance.per_day`) caps the
+//   moves: each UTC day of the week adds per_day, unused ones carry forward
+//   within the week, and taking a field node or bettering your own score there
+//   spends one. A home claim, a tie, and a win that counts only through the
+//   grace spend nothing. A win posted with nothing left is not a move. A week
+//   without an allowance is uncapped, as every week before it was.
 // - Anything else is still an ordinary leaderboard score. It just isn't a move.
 //
 // No DOM and no fetch, so tests/ and the game's endpoint
@@ -46,6 +59,41 @@ export const startedWithAccess = (score) => !NO_ACCESS_AT_START.has(score.campai
 
 export const keyOf = (name) => String(name || "").trim().toLowerCase();
 
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Moves a day of `graph`'s week adds, or null for a week dealt without an allowance. */
+export function perDay(graph) {
+  const rate = Number(graph.allowance?.per_day);
+  const start = Date.parse(`${graph.week_start}T00:00:00Z`);
+  return Number.isInteger(rate) && rate > 0 && Number.isFinite(start) ? rate : null;
+}
+
+/** Which day of `graph`'s week `at` falls on, Monday (UTC) being 1, within 1 to 7. */
+function dayOf(graph, at) {
+  const start = Date.parse(`${graph.week_start}T00:00:00Z`);
+  return Math.max(1, Math.min(7, Math.floor((at - start) / DAY_MS) + 1));
+}
+
+/** Moves earned by `at`: per_day for each day of the week begun; Infinity uncapped. */
+export function earned(graph, at) {
+  const rate = perDay(graph);
+  return rate === null ? Infinity : rate * dayOf(graph, at);
+}
+
+/**
+ * `name`'s allowance at `now` in `state` (fold's): `{left, perDay, nextAt}`,
+ * nextAt being when the next day's moves arrive (null on the week's last day),
+ * or null for a week without an allowance.
+ */
+export function allowance(graph, state, name, now = Date.now()) {
+  const rate = perDay(graph);
+  if (rate === null) return null;
+  const day = dayOf(graph, now);
+  const left = Math.max(0, earned(graph, now) - (state.spent?.get(keyOf(name)) || 0));
+  const nextAt = day < 7 ? Date.parse(`${graph.week_start}T00:00:00Z`) + day * DAY_MS : null;
+  return { left, perDay: rate, nextAt };
+}
+
 /** Every node's neighbours, from the graph's lane list. */
 export function neighbours(graph) {
   const out = new Map(graph.nodes.map((node) => [node.id, new Set()]));
@@ -66,11 +114,16 @@ function inOrder(scores) {
  * Replay a week.
  *
  * @returns {holders: Map<nodeId, {key, name, turns, lost, since}>,
+ *           passage: Map<nodeId, Map<playerKey, {key, name, since}>> (a tie with the holder),
  *           homes: Map<playerKey, nodeId>, captures: [{nodeId, taker, from, turns, lost, at}],
- *           lostAt: Map<"key|nodeId", ms>, standings: [{key, name, fields, home}]}
+ *           moves: captures, ties and fortifications in order, a tie being
+ *             {..., from: the holder, tie: true}, a fortification {..., fortify: true},
+ *           lostAt: Map<"key|nodeId", ms>, spent: Map<playerKey, moves spent>,
+ *           standings: [{key, name, fields, home}]}
  *
- * `onMove(capture, holders)` is called after each capture, with `holders` as
- * it stands then (weekHistory's hook; nothing else needs it).
+ * `onMove(move, holders, passage)` is called after each move (a capture, a
+ * tie that gives passage, or a holder bettering their own score), with `holders` and `passage` as they stand then
+ * (weekHistory's hook; nothing else needs it).
  */
 export function fold(graph, scores, { onMove = null } = {}) {
   const kind = new Map(graph.nodes.map((node) => [node.id, node.kind]));
@@ -80,12 +133,49 @@ export function fold(graph, scores, { onMove = null } = {}) {
   const names = new Map();
   const fields = new Map();     // playerKey -> field nodes held
   const reached = new Map();    // playerKey -> when they reached that count
-  const lostAt = new Map();     // "playerKey|nodeId" -> when they last lost it
+  const lostAt = new Map();     // "playerKey|nodeId" -> when they last lost it (or passage through it)
+  let passage = new Map();      // nodeId -> Map<playerKey, {key, name, since}>
+  const best = new Map();       // nodeId -> Map<playerKey, their best win posted with access>
+  const spent = new Map();      // playerKey -> moves spent from the allowance
   const captures = [];
+  const moves = [];
 
-  // Held it now, or lost it no earlier than `since`.
+  // Spend one of `key`'s moves at `at`, if they have one left.
+  const spend = (key, at) => {
+    const used = spent.get(key) || 0;
+    if (used >= earned(graph, at)) return false;
+    spent.set(key, used + 1);
+    return true;
+  };
+  // Held it (or passage through it) now, or lost it no earlier than `since`.
   const heldSince = (key, nodeId, since) =>
-    holders.get(nodeId)?.key === key || (lostAt.get(`${key}|${nodeId}`) ?? -Infinity) >= since;
+    holders.get(nodeId)?.key === key || Boolean(passage.get(nodeId)?.has(key)) ||
+    (lostAt.get(`${key}|${nodeId}`) ?? -Infinity) >= since;
+  const record = (nodeId, key, score) => {
+    if (!best.has(nodeId)) best.set(nodeId, new Map());
+    const mine = best.get(nodeId).get(key);
+    if (!mine || compareScores(score, mine) < 0) best.get(nodeId).set(key, score);
+  };
+  // Passage on `nodeId` after its holder or bar changed at `at`: everyone
+  // whose best ties the holder's exactly; anyone it no longer covers lost it
+  // then. Returns who newly has it.
+  const repass = (nodeId, at) => {
+    const held = holders.get(nodeId);
+    const before = passage.get(nodeId) || new Map();
+    const after = new Map();
+    const fresh = [];
+    for (const [key, score] of best.get(nodeId) || []) {
+      if (key === held.key || compareScores(score, held) !== 0) continue;
+      if (!before.has(key)) fresh.push(key);
+      after.set(key, before.get(key) || { key, name: score.user_name, since: at });
+    }
+    for (const key of before.keys()) if (!after.has(key) && key !== held.key) lostAt.set(`${key}|${nodeId}`, at);
+    // A new map rather than an edit, so weekHistory's frames can keep a shallow copy.
+    passage = new Map(passage);
+    if (after.size) passage.set(nodeId, after);
+    else passage.delete(nodeId);
+    return fresh;
+  };
   const bump = (key, by, at) => {
     fields.set(key, (fields.get(key) || 0) + by);
     if (by > 0) reached.set(key, at);
@@ -105,13 +195,20 @@ export function fold(graph, scores, { onMove = null } = {}) {
       holders.set(nodeId, entry);
       homes.set(key, nodeId);
       captures.push({ nodeId, taker: score.user_name, from: null, turns: score.turns, lost: score.lost, at });
-      onMove?.(captures.at(-1), holders);
+      moves.push(captures.at(-1));
+      onMove?.(captures.at(-1), holders, passage);
       continue;
     }
 
     if (held && held.key === key) {
-      // Bettering your own result is the only way to raise the bar attackers face.
-      if (compareScores(score, held) < 0) holders.set(nodeId, { ...entry, since: held.since });
+      // Bettering your own result fortifies the node, the only way to raise
+      // the score attackers must beat, and it spends a move: with none left it is an ordinary score.
+      if (compareScores(score, held) < 0 && spend(key, at)) {
+        holders.set(nodeId, { ...entry, since: held.since });
+        repass(nodeId, at);
+        moves.push({ nodeId, taker: score.user_name, from: null, turns: score.turns, lost: score.lost, at, fortify: true });
+        onMove?.(moves.at(-1), holders, passage);
+      }
       continue;
     }
     // Access is holding the node or a neighbour; the node itself only matters
@@ -119,15 +216,30 @@ export function fold(graph, scores, { onMove = null } = {}) {
     // without access counts only with access now.
     const since = startedWithAccess(score) ? at - GRACE_MS : Infinity;
     if (![nodeId, ...links.get(nodeId)].some((other) => heldSince(key, other, since))) continue;
-    if (held && compareScores(score, held) >= 0) continue;
+    record(nodeId, key, score);
+    if (held && compareScores(score, held) >= 0) {
+      // A tie is a move when it gives passage the matcher didn't have.
+      // Posting the same tie again, or a worse score, is not.
+      if (repass(nodeId, at).includes(key)) {
+        moves.push({ nodeId, taker: score.user_name, from: held.name, turns: score.turns, lost: score.lost, at, tie: true });
+        onMove?.(moves.at(-1), holders, passage);
+      }
+      continue;
+    }
+    // A move that counts only through the grace spends nothing: that game
+    // couldn't be warned at Start. Any other spends one, or isn't a move.
+    const direct = [nodeId, ...links.get(nodeId)].some((other) => heldSince(key, other, Infinity));
+    if (direct && !spend(key, at)) continue;
     holders.set(nodeId, entry);
     bump(key, 1, at);
     if (held) {
       bump(held.key, -1, at);
       lostAt.set(`${held.key}|${nodeId}`, at);
     }
+    repass(nodeId, at);
     captures.push({ nodeId, taker: score.user_name, from: held ? held.name : null, turns: score.turns, lost: score.lost, at });
-    onMove?.(captures.at(-1), holders);
+    moves.push(captures.at(-1));
+    onMove?.(captures.at(-1), holders, passage);
   }
 
   const players = new Set([...homes.keys(), ...[...fields].filter(([, n]) => n > 0).map(([k]) => k)]);
@@ -136,20 +248,123 @@ export function fold(graph, scores, { onMove = null } = {}) {
     .sort((a, b) =>
       b.fields - a.fields || (reached.get(a.key) || 0) - (reached.get(b.key) || 0) ||
       a.name.localeCompare(b.name));
-  return { holders, homes, captures, lostAt, standings };
+  return { holders, passage, homes, captures, moves, lostAt, spent, standings };
 }
 
 /**
- * The week move by move, for the page's replay: one frame per capture, each
- * `{move, holders}` with `holders` the map as it stood just after that move.
- * Derived from the same fold, so the replay can never disagree with the map,
- * and nothing about it is stored. A holder bettering their own score is not a
- * move and makes no frame.
+ * Which campaign each player is seated in: `{seat: Map<playerKey, index>,
+ * claims: Map<playerKey, score_id>, count}`, from the week's home wins in
+ * posting order. Every campaign is the same stored graph; campaign 0 fills
+ * first, and once every home in the newest is taken, the next home win opens
+ * another. A player gets one home a week, so a later home win from someone
+ * seated is nothing. `count` is how many campaigns have a player.
+ */
+export function seatings(graph, scores) {
+  const homes = new Set(graph.nodes.filter((n) => n.kind === "home").map((n) => n.id));
+  const seat = new Map();
+  const claims = new Map();
+  let open = 0;
+  let taken = new Set();
+  for (const score of inOrder(scores)) {
+    if (!homes.has(score.node_id)) continue;
+    const key = keyOf(score.user_name);
+    if (seat.has(key)) continue;
+    if (taken.size === homes.size) { open += 1; taken = new Set(); }
+    if (taken.has(score.node_id)) continue;
+    taken.add(score.node_id);
+    seat.set(key, open);
+    claims.set(key, score.score_id);
+  }
+  return { seat, claims, count: seat.size ? open + 1 : 0 };
+}
+
+/**
+ * The whole week: every campaign folded from its own players' scores, and the
+ * week's best over every score on the week's maps.
+ *
+ * @returns {campaigns: [fold's state], scores: [each campaign's scores, as its
+ *           fold read them], seat: Map<playerKey, index>, open: the index a
+ *           home win from someone unseated would join, best: weekBest's answer}
+ *
+ * A campaign's fold sees its players' field scores and each player's one home
+ * claim, so a home they won earlier, while another campaign's home was free or
+ * taken, never counts there. With one campaign this is `fold` exactly.
+ */
+export function foldWeek(graph, scores, options = {}) {
+  const { seat, claims, count } = seatings(graph, scores);
+  const kind = new Map(graph.nodes.map((node) => [node.id, node.kind]));
+  const theirs = Array.from({ length: Math.max(1, count) }, () => []);
+  for (const score of scores) {
+    const key = keyOf(score.user_name);
+    if (!seat.has(key)) continue;
+    if (kind.get(score.node_id) === "home" && claims.get(key) !== score.score_id) continue;
+    theirs[seat.get(key)].push(score);
+  }
+  const campaigns = theirs.map((mine) => fold(graph, mine, options));
+  const homes = graph.nodes.filter((n) => n.kind === "home").length;
+  const last = campaigns.length - 1;
+  const open = campaigns[last].homes.size < homes ? last : last + 1;
+  return { campaigns, scores: theirs, seat, open, best: weekBest(graph, scores) };
+}
+
+/**
+ * The campaign `name` plays in, as fold's state: their own, or for someone
+ * with no home yet the one a home win would seat them in (empty when that
+ * win would open a new one).
+ */
+export function stateFor(graph, week, name) {
+  const index = week.seat.get(keyOf(name)) ?? week.open;
+  return week.campaigns[index] ?? fold(graph, []);
+}
+
+/**
+ * Who had the best score on the most of the week's maps, whatever campaign
+ * they played in or whether they played in one at all: per node (homes
+ * included), the best score posted, a tie going to the earlier, as the crowns
+ * credit it. `{holders: Map<nodeId, {key, name, turns, lost, since}>,
+ * standings: [{key, name, nodes}]}`, ranked by nodes, then who reached that
+ * count first.
+ */
+export function weekBest(graph, scores) {
+  const ids = new Set(graph.nodes.map((node) => node.id));
+  const holders = new Map();
+  const counts = new Map();
+  const reached = new Map();
+  const names = new Map();
+  for (const score of inOrder(scores)) {
+    if (!ids.has(score.node_id)) continue;
+    const key = keyOf(score.user_name);
+    const at = Date.parse(score.submitted_at);
+    const held = holders.get(score.node_id);
+    if (held && compareScores(score, held) >= 0) continue;
+    names.set(key, score.user_name);
+    holders.set(score.node_id, { key, name: score.user_name, turns: score.turns, lost: score.lost, since: at });
+    if (held?.key === key) continue;
+    counts.set(key, (counts.get(key) || 0) + 1);
+    reached.set(key, at);
+    if (held) counts.set(held.key, counts.get(held.key) - 1);
+  }
+  const standings = [...counts]
+    .filter(([, nodes]) => nodes > 0)
+    .map(([key, nodes]) => ({ key, name: names.get(key), nodes }))
+    .sort((a, b) => b.nodes - a.nodes || reached.get(a.key) - reached.get(b.key) || a.name.localeCompare(b.name));
+  return { holders, standings };
+}
+
+/**
+ * The week move by move, for the page's replay: one frame per move (a capture,
+ * a tie that gave passage: `move.tie`, or a holder bettering their own score:
+ * `move.fortify`), each `{move, holders, passage}` as the map stood just after
+ * that move. Derived from the same fold, so the replay can never disagree with
+ * the map, and nothing about it is stored.
  */
 export function weekHistory(graph, scores) {
   const frames = [];
-  // fold replaces a holder's entry rather than editing it, so a shallow copy is a snapshot.
-  fold(graph, scores, { onMove: (move, holders) => frames.push({ move, holders: new Map(holders) }) });
+  // fold replaces a holder's entry and passage's map rather than editing
+  // either, so a shallow copy of holders, and passage as it is, are snapshots.
+  fold(graph, scores, {
+    onMove: (move, holders, passage) => frames.push({ move, holders: new Map(holders), passage }),
+  });
   return frames;
 }
 
@@ -183,9 +398,15 @@ export function fieldCounts(graph, frames, keys = []) {
  *
  * `can` says whether a win posted now would be a move.
  * `why` is one of "no-name", "home-open", "home-taken", "has-home", "own-home",
- * "own", "adjacent", "grace", "late-start", "no-home", "not-adjacent".
+ * "own", "passage", "adjacent", "grace", "late-start", "no-home", "not-adjacent",
+ * "spent".
+ * "passage" is a node you tied the holder on: you may move on from it, and a
+ * better score there takes it (`can` false when you have no move left for it).
+ * "spent" is a node you could take but for the allowance: no move left.
+ * `left` is how many moves you have left (null on a week without an
+ * allowance), and `nextAt` when the next day's arrive (null on the last day).
  * `graceUntil` is when a "grace" claim lapses; `beat` is the score to beat on
- * a held field node, your own included, since bettering it raises the bar.
+ * a held field node, your own included, since bettering it fortifies the node.
  *
  * Which game is asking decides the grace. `start` is the stamp of a game
  * already under way (its attemptStatus answer at Start); `starting` asks for a
@@ -196,8 +417,11 @@ export function fieldCounts(graph, frames, keys = []) {
  */
 export function attemptStatus(graph, state, nodeId, name, now = Date.now(), { start = "", starting = false } = {}) {
   const key = keyOf(name);
-  const out = { can: false, why: "no-name", graceUntil: null, beat: null };
-  if (!key) return out;
+  const blank = { can: false, why: "no-name", graceUntil: null, beat: null, left: null, nextAt: null };
+  if (!key) return blank;
+  const purse = allowance(graph, state, name, now);
+  const out = { ...blank, left: purse?.left ?? null, nextAt: purse?.nextAt ?? null };
+  const broke = purse !== null && purse.left <= 0;
   const node = graph.nodes.find((n) => n.id === nodeId);
   if (!node) return { ...out, why: "not-adjacent" };
   const held = state.holders.get(nodeId);
@@ -209,15 +433,19 @@ export function attemptStatus(graph, state, nodeId, name, now = Date.now(), { st
   }
   const beat = held ? { turns: held.turns, lost: held.lost, name: held.name } : null;
   if (held && held.key === key) return { ...out, why: "own", beat };
+  const through = (other) => Boolean(state.passage?.get(other)?.has(key));
+  if (through(nodeId)) return { ...out, can: !broke, why: "passage", beat };
   const others = [...neighbours(graph).get(nodeId)];
-  if (others.some((other) => state.holders.get(other)?.key === key)) {
-    return { ...out, can: true, why: "adjacent", beat };
+  if (others.some((other) => state.holders.get(other)?.key === key || through(other))) {
+    return { ...out, can: !broke, why: broke ? "spent" : "adjacent", beat };
   }
   const lapse = Math.max(...[nodeId, ...others].map((other) =>
     state.lostAt.get(`${key}|${other}`) ?? -Infinity)) + GRACE_MS;
   if (lapse >= now) {
-    if (starting || NO_ACCESS_AT_START.has(start)) return { ...out, why: "late-start", graceUntil: lapse, beat };
-    return { ...out, can: true, why: "grace", graceUntil: lapse, beat };
+    // A grace move spends nothing, so only the grace's own timer is shown.
+    const free = { ...out, left: null, nextAt: null };
+    if (starting || NO_ACCESS_AT_START.has(start)) return { ...free, why: "late-start", graceUntil: lapse, beat };
+    return { ...free, can: true, why: "grace", graceUntil: lapse, beat };
   }
   return { ...out, why: state.homes.has(key) ? "not-adjacent" : "no-home" };
 }
@@ -226,7 +454,7 @@ export function attemptStatus(graph, state, nodeId, name, now = Date.now(), { st
 const NOT_A_MOVE = {
   "no-name": "Post a score once and this page will know which nodes are yours to attempt.",
   "own-home": "Your home. Homes can't be taken, so it's yours for the week.",
-  own: "Yours. Bettering your score here raises the bar.",
+  own: "Yours. A better score here fortifies it.",
   "home-taken": "Claimed — homes can't be taken.",
   "has-home": "You already have a home this week.",
   "not-adjacent": "Not next to anything you hold yet.",
@@ -236,6 +464,34 @@ const NOT_A_MOVE = {
 
 const timeOfDay = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
+/** "00:00 UTC": when a day's moves arrive, always midnight on the week's clock. */
+export const utcTime = (ms) => `${new Date(ms).toISOString().slice(11, 16)} UTC`;
+
+const movesLeft = (left) => `${left} move${left === 1 ? "" : "s"} left`;
+
+/** When the next moves arrive, for a sentence: "at 00:00 UTC (in 5 h 12 min)". */
+const arrival = (nextAt, now) => `at ${utcTime(nextAt)} (in ${waitLabel(nextAt, now)})`;
+
+/**
+ * The allowance in a line, for the campaign page's header: "2 moves left · +4
+ * at 00:00 UTC (in 5 h 12 min)", "No moves left; 4 more at …", or on the
+ * week's last day, that the week's are all there are. `purse` is allowance's.
+ */
+export function allowanceText(purse, now = Date.now()) {
+  if (!purse) return "";
+  if (purse.nextAt === null) {
+    return purse.left ? `${movesLeft(purse.left)}, the last of the week.` : "No moves left this week.";
+  }
+  if (!purse.left) return `No moves left; ${purse.perDay} more ${arrival(purse.nextAt, now)}.`;
+  return `${movesLeft(purse.left)} · +${purse.perDay} ${arrival(purse.nextAt, now)}.`;
+}
+
+/** Why a move you could otherwise make won't count yet: none left, and when more come. */
+const brokeText = (what, status, now) => (status.nextAt === null
+  ? `You've used this week's moves, so ${what} this week.`
+  : `You've used this week's moves so far, so ${what} until ${utcTime(status.nextAt)} ` +
+    `(in ${waitLabel(status.nextAt, now)}).`);
+
 /**
  * attemptStatus in the board's words: one or two `{tone, text}` lines, tone
  * "can", "cannot" or "timer". campaign.html's node panel and game.html's note
@@ -243,9 +499,26 @@ const timeOfDay = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-
  * differently. `clock` writes graceUntil as a time of day.
  */
 export function attemptLines(status, { now = Date.now(), clock = timeOfDay } = {}) {
+  const counted = Number.isInteger(status.left);
+  if (status.why === "passage" && !status.can) {
+    return [
+      { tone: "can", text: `You've matched ${status.beat.name} here, so you can move on from it. It stays theirs.` },
+      { tone: "cannot", text: brokeText("a better score here won't take it", status, now) },
+    ];
+  }
+  if (status.why === "spent") return [{ tone: "cannot", text: brokeText("a win here won't take it", status, now) }];
+  if (status.why === "own" && counted) {
+    return [status.left
+      ? { tone: "can", text: `Yours. A better score here fortifies it, using one of your ${movesLeft(status.left)}.` }
+      : { tone: "can", text: `Yours. ${brokeText("a better score here won't fortify it", status, now)}` }];
+  }
   if (status.can) {
     const beat = status.beat ? ` Beat ${status.beat.turns} turns · ${status.beat.lost} lost to take it.` : "";
-    const lines = [{ tone: "can", text: `You can make this move.${beat}` }];
+    const count = counted && status.why !== "home-open" ? ` (${movesLeft(status.left)})` : "";
+    const lines = [{ tone: "can", text: `You can make this move${count}.${beat}` }];
+    if (status.why === "passage") {
+      lines.unshift({ tone: "can", text: `You've matched ${status.beat.name} here, so you can move on from it. It stays theirs.` });
+    }
     if (status.why === "grace") {
       lines.push({
         tone: "timer",

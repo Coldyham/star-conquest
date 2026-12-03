@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  attemptLines, attemptStatus, campaignMark, canAttempt, fieldCounts, fold, GRACE_MS, nodeRadius, nodeRef, nodeTitle,
-  playerHue, waitLabel,
-  weekHistory, weekQueries,
+  allowance, allowanceText, attemptLines, attemptStatus, campaignMark, canAttempt, fieldCounts, fold, GRACE_MS, nodeRadius, nodeRef, nodeTitle,
+  foldWeek, playerHue, seatings, stateFor, waitLabel, weekBest,
+  earned, perDay, utcTime, weekHistory, weekQueries,
 } from "../js/campaign.mjs";
 
 // Homes 10 and 11 hang off field nodes 0 and 2; the field is a line 0 - 1 - 2.
@@ -55,7 +55,76 @@ test("taking a held node needs a strictly better score, so a tie defends", () =>
   assert.equal(holder(fold(graph, [...scores, win("bo", 0, 30, 1)]), 0), "bo");
 });
 
-test("bettering your own node raises the bar an attacker must clear", () => {
+// ann walls bo in: bo's home 11 has one way out, node 2, held at 20 turns, 1 lost.
+const walled = () => [win("ann", 10, 40), win("ann", 0, 30), win("ann", 1, 30), win("ann", 2, 20, 1), win("bo", 11, 40)];
+
+test("an exact tie gives passage: the node stays theirs, but the matcher moves on from it", () => {
+  const tied = [...walled(), win("bo", 2, 20, 1)];
+  const state = fold(graph, tied);
+  assert.equal(holder(state, 2), "ann");
+  assert.deepEqual([...state.passage.get(2).keys()], ["bo"]);
+  assert.equal(attemptStatus(graph, state, 2, "bo").why, "passage");
+  assert.ok(attemptStatus(graph, state, 2, "bo").can);  // a better score there still takes it
+  assert.equal(attemptStatus(graph, state, 1, "bo").why, "adjacent");
+  assert.equal(holder(fold(graph, [...tied, win("bo", 1, 25)]), 1), "bo");
+  // Without the tie, node 1 is out of reach.
+  assert.equal(holder(fold(graph, [...walled(), win("bo", 1, 25)]), 1), "ann");
+  assert.equal(attemptStatus(graph, fold(graph, walled()), 1, "bo").why, "not-adjacent");
+});
+
+test("passage needs the turns and the losses both, and access to post the tie", () => {
+  assert.equal(fold(graph, [...walled(), win("bo", 2, 20, 2)]).passage.has(2), false);
+  assert.equal(fold(graph, [...walled(), win("bo", 2, 21, 1)]).passage.has(2), false);
+  // cy has no home, so no access to node 2, and a tie there is no passage.
+  assert.equal(fold(graph, [...walled(), win("cy", 2, 20, 1)]).passage.has(2), false);
+});
+
+test("the holder bettering their score ends passage, and the grace runs from then", () => {
+  const raised = [...walled(), win("bo", 2, 20, 1), win("ann", 2, 19, 1)];
+  const state = fold(graph, raised);
+  assert.equal(state.passage.has(2), false);
+  assert.equal(state.lostAt.get("bo|2"), Date.parse(raised.at(-1).submitted_at));
+  // Two hours on, past the grace, a win beside it is no longer a move.
+  assert.equal(holder(fold(graph, [...raised, win("bo", 1, 25)]), 1), "ann");
+  // Matching the new bar gives it back.
+  assert.ok(fold(graph, [...raised, win("bo", 2, 19, 1)]).passage.get(2).has("bo"));
+});
+
+test("passage goes with the holder: a new holder's score is a new bar", () => {
+  const taken = fold(graph, [...walled(), win("bo", 2, 20, 1), win("bo", 2, 18)]);
+  assert.equal(holder(taken, 2), "bo");
+  assert.equal(taken.passage.has(2), false);
+  assert.equal(taken.lostAt.has("bo|2"), false);   // bo didn't lose a way in; they took the node
+});
+
+test("a tie takes nothing, and says so in the node's lines", () => {
+  const state = fold(graph, [...walled(), win("bo", 2, 20, 1)]);
+  assert.deepEqual(state.captures.map((c) => c.nodeId), [10, 0, 1, 2, 11]);
+  assert.equal(state.standings.find((row) => row.key === "bo").fields, 0);
+  const lines = attemptLines(attemptStatus(graph, state, 2, "bo")).map((line) => line.text);
+  assert.match(lines[0], /matched ann here, so you can move on from it/);
+  assert.match(lines[1], /Beat 20 turns · 1 lost to take it/);
+});
+
+test("a tie that gives passage is in the week's history, with the passage it gave", () => {
+  const scores = [...walled(), win("bo", 2, 20, 1), win("bo", 2, 20, 1), win("bo", 1, 25)];
+  const state = fold(graph, scores);
+  assert.deepEqual(state.moves.map((m) => [m.nodeId, m.taker, m.from, Boolean(m.tie)]), [
+    [10, "ann", null, false], [0, "ann", null, false], [1, "ann", null, false], [2, "ann", null, false],
+    [11, "bo", null, false], [2, "bo", "ann", true], [1, "bo", "ann", false],
+  ]);  // posting the same tie again is no second move
+  const frames = weekHistory(graph, scores);
+  assert.equal(frames.length, state.moves.length);
+  assert.equal(frames[4].passage.has(2), false);           // before the tie
+  assert.deepEqual([...frames[5].passage.get(2).keys()], ["bo"]);
+  assert.equal(frames[5].holders.get(2).name, "ann");      // the tie leaves the node ann's
+  // Fortifying ends passage on the map, but the tie's frame keeps what it gave.
+  const raised = [...walled(), win("bo", 2, 20, 1), win("ann", 2, 19, 1)];
+  assert.ok(weekHistory(graph, raised)[5].passage.get(2).has("bo"));
+  assert.equal(fold(graph, raised).passage.has(2), false);
+});
+
+test("bettering your own node fortifies it: an attacker must beat the new score", () => {
   const base = [win("ann", 10, 40), win("ann", 0, 30), win("ann", 1, 30),
     win("bo", 11, 40), win("bo", 2, 30)];
   const raised = fold(graph, [...base, win("ann", 1, 20), win("bo", 1, 25)]);
@@ -149,7 +218,7 @@ test("a node you lose while you play it still counts for half an hour", () => {
     ],
     lanes: [[10, 0], [0, 1], [11, 2], [2, 0], [2, 1]],
   };
-  // ann holds 0 and 1 and is replaying 1 to raise her bar; bo takes 0 at
+  // ann holds 0 and 1 and is replaying 1 to fortify it; bo takes 0 at
   // minute 200, then 1 itself at minute 210, leaving ann nothing next to it.
   const base = [
     at(0, "ann", 10, 40), at(70, "ann", 0, 30), at(140, "ann", 1, 30),
@@ -197,7 +266,7 @@ test("which game is asking decides what the grace says", () => {
   assert.equal(ask({ start: "" }).why, "grace");
   const late = ask({ starting: true });                     // the menu, before Start
   assert.deepEqual(late, { can: false, why: "late-start", graceUntil: T0 + 230 * MIN,
-    beat: { turns: 30, lost: 0, name: "bo" } });
+    beat: { turns: 30, lost: 0, name: "bo" }, left: null, nextAt: null });
   assert.equal(ask({ start: "late-start" }).why, "late-start");   // the game that started then
   assert.equal(ask({ start: "grace" }).why, "late-start");
   assert.ok(!canAttempt(graph, state, 1, "ann", now, { starting: true }));
@@ -206,11 +275,11 @@ test("which game is asking decides what the grace says", () => {
   assert.equal(attemptStatus(graph, state, 0, "ann", now, { starting: true }).why, "adjacent");
 });
 
-test("your own field node carries your best score, the bar you'd be raising", () => {
+test("your own field node carries your best score, the one you'd be fortifying", () => {
   const state = fold(graph, [at(0, "ann", 10, 40), at(5, "ann", 0, 30, 2), at(9, "ann", 0, 25, 1)]);
   assert.deepEqual(attemptStatus(graph, state, 0, "ann", T0 + 10 * MIN),
-    { can: false, why: "own", graceUntil: null, beat: { turns: 25, lost: 1, name: "ann" } });
-  assert.equal(attemptStatus(graph, state, 10, "ann", T0 + 10 * MIN).beat, null);   // a home is never raised
+    { can: false, why: "own", graceUntil: null, beat: { turns: 25, lost: 1, name: "ann" }, left: null, nextAt: null });
+  assert.equal(attemptStatus(graph, state, 10, "ann", T0 + 10 * MIN).beat, null);   // a home is never fortified
 });
 
 test("moves come as fast as they are posted", () => {
@@ -222,7 +291,7 @@ test("what you may attempt", () => {
   const state = fold(graph, [at(0, "ann", 10, 40)]);
   const now = T0 + 20 * MIN;
   assert.deepEqual(attemptStatus(graph, state, 0, "ann", now),
-    { can: true, why: "adjacent", graceUntil: null, beat: null });
+    { can: true, why: "adjacent", graceUntil: null, beat: null, left: null, nextAt: null });
   assert.equal(attemptStatus(graph, state, 10, "ann", now).why, "own-home");
   assert.equal(attemptStatus(graph, state, 11, "ann", now).why, "has-home");
   assert.equal(attemptStatus(graph, state, 11, "bo", now).why, "home-open");
@@ -285,13 +354,16 @@ test("a week is read as its graph and its moves in fold's order", () => {
 test("the replay has a frame per move, each the map as it stood then", () => {
   const scores = [
     win("ann", 10, 40), win("ann", 0, 30), win("ann", 1, 30),
-    win("ann", 1, 20),                      // bettering her own: not a move
+    win("ann", 1, 20),                      // bettering her own: a move that takes nothing
     win("bo", 11, 40), win("bo", 2, 30), win("bo", 1, 15),
   ];
   const frames = weekHistory(graph, scores);
   const final = fold(graph, scores);
-  assert.deepEqual(frames.map((f) => f.move), final.captures);
+  assert.deepEqual(frames.map((f) => f.move), final.moves);
+  assert.deepEqual(final.moves.filter((m) => !m.fortify), final.captures);
   assert.equal(frames[2].holders.get(1).name, "ann");
+  assert.ok(frames[3].move.fortify);
+  assert.equal(frames[3].holders.get(1).turns, 20);
   assert.equal(frames[2].holders.has(2), false);
   assert.equal(frames.at(-1).holders.get(1).name, "bo");
   for (const [node, held] of final.holders) assert.equal(frames.at(-1).holders.get(node).key, held.key);
@@ -306,4 +378,206 @@ test("the territory chart counts field nodes per player, in the order asked", ()
   assert.deepEqual(bands[0].counts, [0, 0, 0, 0, 1, 2]);   // homes don't count
   assert.deepEqual(bands[1].counts, [0, 1, 2, 2, 2, 1]);
   assert.equal(bands[0].name, "bo");                       // the latest spelling
+});
+
+test("a full campaign opens another on the same graph, seated by home claim", () => {
+  const scores = [
+    win("ann", 10, 40), win("bo", 11, 40),       // campaign 0 is full
+    win("cy", 10, 30),                           // opens campaign 1
+    win("ann", 11, 20),                          // ann has a home: nothing
+    win("di", 10, 35),                           // 10 is taken in campaign 1
+    win("di", 11, 35),
+    win("ed", 10, 50),                           // campaign 1 full: opens campaign 2
+  ];
+  const { seat, count } = seatings(graph, scores);
+  assert.deepEqual(Object.fromEntries(seat), { ann: 0, bo: 0, cy: 1, di: 1, ed: 2 });
+  assert.equal(count, 3);
+  const week = foldWeek(graph, scores);
+  assert.equal(week.campaigns.length, 3);
+  assert.equal(holder(week.campaigns[1], 10), "cy");
+  assert.equal(holder(week.campaigns[1], 11), "di");
+  assert.equal(week.open, 2);
+});
+
+test("a campaign folds only its own players, so a record elsewhere takes nothing", () => {
+  const scores = [
+    win("ann", 10, 40), win("bo", 11, 40), win("ann", 0, 30),
+    win("cy", 10, 30), win("cy", 0, 10),
+  ];
+  const week = foldWeek(graph, scores);
+  assert.equal(holder(week.campaigns[0], 0), "ann");   // cy's better score is in campaign 1
+  assert.equal(holder(week.campaigns[1], 0), "cy");
+  assert.deepEqual(week.campaigns[0].standings.map((r) => r.name), ["ann", "bo"]);
+  assert.deepEqual(week.campaigns[1].standings.map((r) => r.name), ["cy"]);
+});
+
+test("a home won before you were seated never counts in your campaign", () => {
+  // di's win on 10 was refused (taken in campaign 0); di is seated on 11.
+  const scores = [win("ann", 10, 40), win("di", 10, 30), win("di", 11, 30)];
+  const week = foldWeek(graph, scores);
+  assert.equal(week.seat.get("di"), 0);
+  assert.equal(holder(week.campaigns[0], 10), "ann");
+  assert.equal(week.campaigns[0].homes.get("di"), 11);
+});
+
+test("one campaign folds exactly as fold does", () => {
+  const scores = [...walled(), win("bo", 2, 20, 1), win("bo", 1, 10)];
+  const week = foldWeek(graph, scores);
+  assert.equal(week.campaigns.length, 1);
+  assert.deepEqual(week.campaigns[0], fold(graph, scores));
+  assert.deepEqual(foldWeek(graph, []).campaigns, [fold(graph, [])]);
+});
+
+test("someone unseated is asked about the campaign a home win would seat them in", () => {
+  const scores = [win("ann", 10, 40), win("bo", 11, 40)];
+  const week = foldWeek(graph, scores);
+  assert.equal(attemptStatus(graph, stateFor(graph, week, "cy"), 10, "cy").why, "home-open");
+  assert.equal(attemptStatus(graph, stateFor(graph, week, "ann"), 10, "ann").why, "own-home");
+  const seated = foldWeek(graph, [win("ann", 10, 40)]);
+  assert.equal(attemptStatus(graph, stateFor(graph, seated, "ann"), 11, "ann").why, "has-home");
+  assert.equal(attemptStatus(graph, stateFor(graph, seated, "cy"), 10, "cy").why, "home-taken");
+});
+
+test("the week's best is the best score on each map, whoever posted it", () => {
+  const scores = [
+    win("ann", 10, 40), win("ann", 0, 30), win("ann", 1, 30),
+    win("zed", 1, 20),               // no home anywhere: still counts here
+    win("ann", 1, 20),               // a tie: zed keeps it
+    win("bo", 2, 25),
+  ];
+  const best = weekBest(graph, scores);
+  assert.equal(best.holders.get(1).name, "zed");
+  assert.deepEqual(best.standings.map((r) => [r.name, r.nodes]), [["ann", 2], ["zed", 1], ["bo", 1]]);
+  assert.deepEqual(foldWeek(graph, scores).best, best);
+});
+
+test("the week's best moves a node from one player to another", () => {
+  const best = weekBest(graph, [win("ann", 0, 30), win("bo", 0, 20), win("ann", 0, 25)]);
+  assert.equal(best.holders.get(0).name, "bo");
+  assert.deepEqual(best.standings.map((r) => [r.name, r.nodes]), [["bo", 1]]);
+});
+
+// The same line with an allowance: Monday 2026-09-28 is day 1, two moves a day.
+//
+//   10 - 0 - 1 - 2 - 11
+const capped = { ...graph, week_start: "2026-09-28", allowance: { per_day: 2 } };
+const MON = Date.UTC(2026, 8, 28);
+const HOUR = 60 * 60 * 1000;
+const when = (hours, name, node, turns, lost = 0) => ({
+  node_id: node, score_id: ++clock, user_name: name, turns, lost,
+  submitted_at: new Date(MON + hours * HOUR).toISOString(),
+});
+
+test("a week without an allowance is uncapped", () => {
+  assert.equal(perDay(graph), null);
+  assert.equal(earned(graph, MON), Infinity);
+  assert.equal(allowance(graph, fold(graph, []), "ann", MON), null);
+  assert.equal(perDay({ ...capped, week_start: undefined }), null);
+});
+
+test("each day of the week adds its moves, and unused ones carry forward", () => {
+  assert.equal(earned(capped, MON + HOUR), 2);
+  assert.equal(earned(capped, MON + 30 * HOUR), 4);
+  assert.equal(earned(capped, MON + 6 * 24 * HOUR + HOUR), 14);
+  assert.equal(earned(capped, MON + 9 * 24 * HOUR), 14);      // after the week: no more
+  assert.equal(earned(capped, MON - HOUR), 2);                 // clamped to Monday
+});
+
+test("taking a field node spends a move; a home claim doesn't; a win with none left isn't a move", () => {
+  const state = fold(capped, [
+    when(1, "ann", 10, 40), when(2, "ann", 0, 30), when(3, "ann", 1, 30), when(4, "ann", 2, 30),
+  ]);
+  assert.equal(holder(state, 1), "ann");
+  assert.equal(holder(state, 2), null);                        // a third move on Monday
+  assert.equal(state.spent.get("ann"), 2);
+  assert.deepEqual(allowance(capped, state, "ann", MON + 5 * HOUR), { left: 0, perDay: 2, nextAt: MON + 24 * HOUR });
+  // Tuesday's moves arrive at midnight, and the same win then takes it.
+  const later = fold(capped, [
+    when(1, "ann", 10, 40), when(2, "ann", 0, 30), when(3, "ann", 1, 30), when(25, "ann", 2, 30),
+  ]);
+  assert.equal(holder(later, 2), "ann");
+  assert.equal(allowance(capped, later, "ann", MON + 26 * HOUR).left, 1);
+});
+
+test("a latecomer has every day's moves so far waiting", () => {
+  const thursday = 3 * 24 + 1;
+  const state = fold(capped, [when(thursday, "bo", 11, 40), when(thursday, "bo", 2, 30),
+    when(thursday, "bo", 1, 30), when(thursday, "bo", 0, 30)]);
+  assert.equal(state.standings[0].fields, 3);
+  assert.equal(allowance(capped, state, "bo", MON + thursday * HOUR).left, 5);
+});
+
+test("fortifying your own node spends a move; with none left it fortifies nothing", () => {
+  const state = fold(capped, [when(1, "ann", 10, 40), when(2, "ann", 0, 30), when(3, "ann", 0, 20), when(4, "ann", 0, 10)]);
+  assert.equal(state.holders.get(0).turns, 20);
+  assert.equal(state.spent.get("ann"), 2);
+  // The fortification that spent the move is in the history; the one with none left isn't.
+  assert.deepEqual(state.moves.filter((m) => m.fortify).map((m) => m.turns), [20]);
+});
+
+test("a tie and a grace move spend nothing", () => {
+  // ann walls bo in at node 2; bo ties it (free) and moves on to 1.
+  const tie = fold(capped, [
+    when(1, "ann", 10, 40), when(2, "ann", 0, 30), when(3, "ann", 1, 30),
+    when(26, "ann", 2, 20, 1), when(27, "bo", 11, 40), when(28, "bo", 2, 20, 1),
+  ]);
+  assert.ok(tie.passage.get(2).has("bo"));
+  assert.equal(tie.spent.get("bo") ?? 0, 0);
+  // ann spends all four of Monday's and Tuesday's; bo takes 2 and then 1 from
+  // her, and her win on 2, through the grace alone, takes 2 back for nothing.
+  const grace = fold(capped, [
+    when(1, "ann", 10, 40), when(1.1, "ann", 0, 30), when(1.2, "ann", 1, 30),
+    when(25, "ann", 2, 30), when(25.5, "ann", 0, 20),
+    when(26, "bo", 11, 40), when(26.1, "bo", 2, 20), when(26.2, "bo", 1, 20),
+    when(26.3, "ann", 2, 10),
+  ]);
+  assert.equal(holder(grace, 2), "ann");
+  assert.equal(grace.spent.get("ann"), 4);
+});
+
+test("the node's status says when a move is spent, and when the next arrives", () => {
+  const state = fold(capped, [when(1, "ann", 10, 40), when(2, "ann", 0, 30), when(3, "ann", 1, 30)]);
+  const now = MON + 5 * HOUR;
+  const status = attemptStatus(capped, state, 2, "ann", now);
+  assert.deepEqual(status, { can: false, why: "spent", graceUntil: null, beat: null, left: 0, nextAt: MON + 24 * HOUR });
+  assert.ok(!canAttempt(capped, state, 2, "ann", now));
+  assert.match(attemptLines(status, { now })[0].text, /until 00:00 UTC \(in 19 h 00 min\)/);
+  const own = attemptLines(attemptStatus(capped, state, 1, "ann", now), { now })[0].text;
+  assert.match(own, /won't fortify it until 00:00 UTC/);
+  // With moves left, the count rides along.
+  const fresh = fold(capped, [when(1, "ann", 10, 40)]);
+  const open = attemptStatus(capped, fresh, 0, "ann", now);
+  assert.equal(open.left, 2);
+  assert.equal(attemptLines(open, { now })[0].text, "You can make this move (2 moves left).");
+  assert.match(attemptLines(attemptStatus(capped, fresh, 11, "bo", now), { now })[0].text, /^You can make this move\.$/);
+  // Sunday has no next day.
+  const sunday = MON + 6 * 24 * HOUR + HOUR;
+  assert.equal(attemptStatus(capped, fresh, 0, "ann", sunday).nextAt, null);
+});
+
+test("a tie's passage stays, but a better score there waits for a move", () => {
+  const now = MON + 30 * HOUR;
+  // bo ties 2 (free), takes 1 and 0, and fortifies both: Tuesday's four spent.
+  const spentOut = fold(capped, [
+    when(1, "ann", 10, 40), when(2, "ann", 0, 30), when(3, "ann", 1, 30),
+    when(26, "ann", 2, 20, 1), when(27, "bo", 11, 40), when(28, "bo", 2, 20, 1),
+    when(28.2, "bo", 1, 20), when(28.4, "bo", 0, 20), when(28.6, "bo", 1, 10), when(28.8, "bo", 0, 10)]);
+  assert.equal(allowance(capped, spentOut, "bo", now).left, 0);
+  const status = attemptStatus(capped, spentOut, 2, "bo", now);
+  assert.equal(status.why, "passage");
+  assert.equal(status.can, false);
+  const lines = attemptLines(status, { now });
+  assert.match(lines[0].text, /matched ann/);
+  assert.match(lines[1].text, /won't take it until/);
+});
+
+test("the page's header line counts moves and names the next day's", () => {
+  const now = Date.UTC(2026, 8, 29, 18, 48);
+  const next = Date.UTC(2026, 8, 30);
+  assert.equal(allowanceText(null), "");
+  assert.equal(allowanceText({ left: 2, perDay: 4, nextAt: next }, now), "2 moves left · +4 at 00:00 UTC (in 5 h 12 min).");
+  assert.equal(allowanceText({ left: 0, perDay: 4, nextAt: next }, now), "No moves left; 4 more at 00:00 UTC (in 5 h 12 min).");
+  assert.equal(allowanceText({ left: 1, perDay: 4, nextAt: null }, now), "1 move left, the last of the week.");
+  assert.equal(allowanceText({ left: 0, perDay: 4, nextAt: null }, now), "No moves left this week.");
+  assert.equal(utcTime(next), "00:00 UTC");
 });

@@ -31,7 +31,7 @@
 
 import { inflateSync } from "node:zlib";
 
-import { attemptStatus, fold, neighbours, nodeRadius, playerHue, weekQueries } from "../../js/campaign.mjs";
+import { attemptStatus, foldWeek, keyOf, neighbours, nodeRadius, playerHue, stateFor, weekQueries } from "../../js/campaign.mjs";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "../../js/config.mjs";
 import { weekParam, weekStart } from "../../js/crowns.mjs";
 import { decodeToken, setupIdentity } from "../../js/token-decode.mjs";
@@ -73,7 +73,8 @@ const holderOf = (state, nodeId, hue = false) => {
  * (/play/js/campaignmap.mjs): each at its map position (`x`, `y`) with its
  * circle's radius (`r`, `nodeRadius`) and what is written in it (`text`: its
  * systems, or "?" for a mystery node), its holder with their colour (`hue`,
- * `playerHue`), what a game started on it now would be for `name`
+ * `playerHue`), who else has passage through it (`passage`: a tie with the
+ * holder, each with their colour), what a game started on it now would be for `name`
  * (`attemptStatus`, `starting`), and the stored setup a press plays; `lanes`
  * are the lanes among them. The node itself is first.
  */
@@ -89,6 +90,7 @@ export function around(graph, state, node, name, now) {
     r: nodeRadius(n.systems),
     text: n.mystery ? "?" : String(n.systems ?? ""),
     holder: holderOf(state, n.id, true),
+    passage: [...(state.passage.get(n.id)?.values() || [])].map((p) => ({ name: p.name, hue: playerHue(p.name) })),
     status: attemptStatus(graph, state, n.id, name, now, { starting: true }),
     settings: n.settings,
   }));
@@ -98,13 +100,18 @@ export function around(graph, state, node, name, now) {
 
 /**
  * The reply for `name` on `node` at `now`: pure, so tests can call it. `game`
- * says which game is asking (attemptStatus's `start`/`starting`).
+ * says which game is asking (attemptStatus's `start`/`starting`). Everything
+ * is read in `name`'s own campaign (`stateFor`): `campaign` is its index, and
+ * `campaigns` how many the week has.
  */
 export function answer(graph, scores, node, name, now, game = {}) {
-  const state = fold(graph, scores);
+  const week = foldWeek(graph, scores);
+  const state = stateFor(graph, week, name);
   return {
     week_start: graph.week_start,
     now,
+    campaign: week.seat.get(keyOf(name)) ?? week.open,
+    campaigns: week.campaigns.length,
     node: { id: node.id, kind: node.kind, ...(node.name ? { name: node.name } : {}) },
     holder: holderOf(state, node.id),
     status: attemptStatus(graph, state, node.id, name, now, game),

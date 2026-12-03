@@ -522,6 +522,7 @@ export class Hud {
       h("div", { class: "grid" }, ...buttons),
     ].filter(Boolean);
     if (over.share && over.notes) kids.push(h("p", { class: "small dim" }, over.notes));
+    if (over.upload) kids.push(h("p", { class: "small dim" }, over.upload));
     veil.replaceChildren(h("div", { class: "stack" }, ...kids));
     veil.hidden = false;
     if (map) drawCampaignMap(map, near, { onPress: (key) => this.on.action(key), label: "This campaign node and its neighbours" });

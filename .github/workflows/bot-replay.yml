@@ -2,7 +2,7 @@
 #   bot-scores   fill in the "how would each bot have done?" column (tools/bot_replay.py)
 #   verify       check each posted score against the replay uploaded with it
 #   playstyle    read each posted replay for the player page's Playstyle panel
-#   campaign     make this week's campaign map, if it hasn't been made yet
+#   campaign     make this week's campaign map and, on Sunday, next week's, if not made yet
 #   daily        make today's and tomorrow's daily challenge, if not made yet
 #   puzzle-par   search today's and tomorrow's puzzle for its par, if it has none yet
 #
@@ -215,9 +215,10 @@ jobs:
       - name: Playstyle readings
         run: python tools/playstyle_worker.py --prune --deadline-minutes 10
 
-  # Hourly is what makes the weekly map robust: the first run after Monday 00:00
-  # UTC writes the row and every later one that week finds it and does nothing,
-  # so a missed or failed hour can never skip a week.
+  # Made a day ahead, as the daily is: the first run after Sunday 00:00 UTC writes
+  # next week's row (hidden from the public until Monday), so a patchy schedule
+  # has a whole day to get there. Each run also makes this week's if it is
+  # missing, and does nothing once both exist.
   campaign:
     needs: check
     if: needs.check.outputs.ready == 'true' && (github.event_name == 'schedule' || inputs.campaign)

@@ -14,12 +14,14 @@ was made, the "?" nodes are random rolls, and the layout comes from the game's
 own ``mapgen``. Who holds what is a replay of the week's posted scores, done by
 the page (``leaderboard/js/campaign.mjs``) over the ``campaign_scores`` view.
 
-Runs hourly on the same job as the bot column and does nothing once the week's
-row exists, so a missed hour can never skip a week:
+Runs hourly on the same job as the bot column. It makes this week's if it is
+missing and, from Sunday 00:00 UTC, next week's too, so a week is normally
+stored a day before it starts (hidden from the public until then, as a daily
+is) and a patchy hour or two can never leave Monday without one:
 
     export SUPABASE_URL=https://<project>.supabase.co
     export SUPABASE_SECRET_KEY=sb_secret_...
-    uv run python tools/campaign.py              # this week's, if not made yet
+    uv run python tools/campaign.py              # this week's and, on Sunday, next week's
     uv run python tools/campaign.py --dry-run    # print it, store nothing
     uv run python tools/campaign.py --week 2026-10-05
 
@@ -49,11 +51,11 @@ from starconquest.settings import (
 from tools.bot_replay import MISSING_CREDENTIALS, ApiError, Supabase, credentials
 from tools.craters import CRATERS
 
-GRAPH_VERSION = 1
-FIELD_PER_PLAYER = 4          # field nodes per player active last week...
-FIELD_MIN, FIELD_MAX = 12, 40 # ...within these bounds (40 keeps mapgen's standard box)
-HOMES_MIN = 4                 # homes: last week's players + HOMES_SPARE, at least this
+GRAPH_VERSION = 2              # 2: the week carries its allowance of moves
+HOMES_MIN, HOMES_MAX = 4, 12  # homes: last week's players + HOMES_SPARE, within these
 HOMES_SPARE = 2
+FIELD_PER_HOME = 3            # field nodes per home: 12 to 36
+FIELD_PER_MOVE = 3            # a day adds a move per this many field nodes, rounded up
 MYSTERY_MIN, MYSTERY_MAX = 1, 2
 SYMMETRIC_SHARE = 0.2         # a config whose symmetric plays are under this share
 SYMMETRIC_CHANCE = 0.25       # ...of its random ones may appear symmetric instead
@@ -61,6 +63,7 @@ HOME_OFFSET = 110.0           # world units a home sits outside its edge node
 MYSTERY_MAX_NODES = config.STANDARD_MAX_NODES
 FAMILY_MAX_NODES = config.STANDARD_MAX_NODES   # a config past this is never a node
 SEED_TRIES = 50
+MAKE_AHEAD = dt.timedelta(days=1)   # next week's map is made from Sunday 00:00 UTC
 FIRST_MOVE_TURNS = 10         # a node's home must match the average neutral garrison by then
 # Extra lanes past the MST, as a fraction of it: half again a game board's 0.4.
 # At 0.4 a 12-node field averaged 4.5 cut nodes (a node every route through it
@@ -69,6 +72,13 @@ FIRST_MOVE_TURNS = 10         # a node's home must match the average neutral gar
 # entirely but meshes a big week into a web, so the rest are made hard to lock
 # down instead: a cut node gets one of the week's biggest maps, never a "?".
 FIELD_EXTRA_EDGE_FRACTION = 0.6
+# Field maps by size, per SIZE_BAND_PER field nodes: (top of the band, exclusive,
+# None for no top; fewest; most). Scaled to the week's field, fewest rounded down
+# and most up. Every daily adds a config to the pool, so a draw uniform over
+# configs leaned ever more to the puzzle's small maps, and a week of them was a
+# Monday rush; the bands keep each week's spread of sizes.
+SIZE_BANDS = ((10, 2, 4), (20, 2, 6), (30, 2, 5), (None, 1, 4))
+SIZE_BAND_PER = 12
 
 
 def week_start(now: dt.datetime) -> dt.date:
@@ -77,12 +87,50 @@ def week_start(now: dt.datetime) -> dt.date:
     return day - dt.timedelta(days=day.weekday())
 
 
-def field_count(active: int) -> int:
-    return max(FIELD_MIN, min(FIELD_MAX, FIELD_PER_PLAYER * active))
+def weeks_to_make(now: dt.datetime) -> list[dt.date]:
+    """This week's Monday and, once ``now`` is within ``MAKE_AHEAD`` of the
+    next, that one too."""
+    this = week_start(now)
+    following = this + dt.timedelta(days=7)
+    ahead = dt.datetime.combine(following, dt.time(), dt.UTC) - now <= MAKE_AHEAD
+    return [this, following] if ahead else [this]
 
 
 def home_count(active: int) -> int:
-    return max(HOMES_MIN, active + HOMES_SPARE)
+    return max(HOMES_MIN, min(HOMES_MAX, active + HOMES_SPARE))
+
+
+def field_count(active: int) -> int:
+    return FIELD_PER_HOME * home_count(active)
+
+
+def moves_per_day(n_field: int) -> int:
+    """How many moves each day of the week adds to a player's allowance: the
+    whole field is in reach by Wednesday, the rest of the week left for
+    retakes and defence."""
+    return math.ceil(n_field / FIELD_PER_MOVE)
+
+
+def band_of(systems: int) -> int:
+    """Which of ``SIZE_BANDS`` a map of ``systems`` systems falls in."""
+    return next(i for i, (top, _lo, _hi) in enumerate(SIZE_BANDS) if top is None or systems < top)
+
+
+def band_limits(n_field: int) -> list[tuple[int, int]]:
+    """(fewest, most) field maps per band on a field of ``n_field`` nodes."""
+    return [(math.floor(lo * n_field / SIZE_BAND_PER), math.ceil(hi * n_field / SIZE_BAND_PER))
+            for _top, lo, hi in SIZE_BANDS]
+
+
+def _open_bands(counts: list[int], limits: list[tuple[int, int]], left: int,
+                present: set[int]) -> set[int]:
+    """The bands the next of ``left`` field draws may land in: only those still
+    short of their fewest once what they owe takes every slot left, else any
+    under its most. A band the pool has no config in owes nothing."""
+    short = {b for b, (lo, _hi) in enumerate(limits) if b in present and counts[b] < lo}
+    if short and sum(limits[b][0] - counts[b] for b in short) >= left:
+        return short
+    return {b for b, (_lo, hi) in enumerate(limits) if counts[b] < hi} or set(range(len(SIZE_BANDS)))
 
 
 def family_key(setup: dict) -> str:
@@ -272,7 +320,8 @@ def cut_nodes(n_field: int, lanes) -> set[int]:
 
 def build_campaign(start: dt.date, games: list[dict], active: int,
                    rng: random.Random) -> dict:
-    """The week's graph, as stored in ``campaigns.graph``. Pure given its inputs."""
+    """The week's graph, as stored in ``campaigns.graph``. Pure given its inputs.
+    Field maps are drawn within ``SIZE_BANDS``; homes from the whole pool."""
     n_field, n_homes = field_count(active), home_count(active)
     pos, lanes, homes = _layout(n_field, n_homes, rng)   # before any build_state tunes config
 
@@ -288,12 +337,26 @@ def build_campaign(start: dt.date, games: list[dict], active: int,
     count = min(rng.randint(MYSTERY_MIN, MYSTERY_MAX), len(open_field))
     mystery = set(rng.sample(open_field, count))
 
-    built: dict[int, tuple[dict, int]] = {}
-    for index in range(total):
-        if index in mystery:
-            built[index] = _mystery(rng, taken)
-        else:
-            built[index] = _from_family(rng.choice(pool) if pool else fallback, rng, taken)
+    # "?" nodes first, then the rest of the field within its size bands (the
+    # "?" ones count toward them), then the homes from the whole pool.
+    built: dict[int, tuple[dict, int]] = {index: _mystery(rng, taken) for index in sorted(mystery)}
+    limits = band_limits(n_field)
+    counts = [0] * len(SIZE_BANDS)
+    for index in mystery:
+        counts[band_of(built[index][1])] += 1
+    sized = [(family, band_of(Settings.from_dict(dict(family.setup)).system_count())) for family in pool]
+    present = {band for _family, band in sized}
+    plain_field = [i for i in range(n_field) if i not in mystery]
+    for left, index in zip(range(len(plain_field), 0, -1), plain_field):
+        allowed = _open_bands(counts, limits, left, present)
+        candidates = [family for family, band in sized if band in allowed] or pool or [fallback]
+        for _ in range(SEED_TRIES):
+            built[index] = _from_family(rng.choice(candidates), rng, taken)
+            if band_of(built[index][1]) in allowed:
+                break
+        counts[band_of(built[index][1])] += 1
+    for index in range(n_field, total):
+        built[index] = _from_family(rng.choice(pool) if pool else fallback, rng, taken)
     # The biggest field maps move onto the cut nodes, biggest first in id order;
     # the rest keep the order they were drawn in.
     plain = [i for i in range(n_field) if i not in mystery]
@@ -321,7 +384,7 @@ def build_campaign(start: dt.date, games: list[dict], active: int,
     lanes += [[edge, n_field + i] for i, (edge, _p) in enumerate(homes)]
     name_nodes(nodes, rng)
     return {"version": GRAPH_VERSION, "week_start": start.isoformat(), "nodes": nodes,
-            "lanes": lanes}
+            "lanes": lanes, "allowance": {"per_day": moves_per_day(n_field)}}
 
 
 def name_nodes(nodes: list[dict], rng: random.Random, craters=None) -> None:
@@ -340,9 +403,12 @@ def name_nodes(nodes: list[dict], rng: random.Random, craters=None) -> None:
                         "approved": crater.approved}
 
 
-def active_players(api: Supabase, start: dt.date) -> int:
-    """Distinct players with a counted score in the week before ``start``."""
-    lo, hi = (start - dt.timedelta(days=7)).isoformat(), start.isoformat()
+def active_players(api: Supabase, start: dt.date, today: dt.date) -> int:
+    """Distinct players with a counted score in the seven days before ``start``,
+    or before ``today`` for a week made ahead, while the week before it still
+    has a day to run."""
+    end = min(start, today)
+    lo, hi = (end - dt.timedelta(days=7)).isoformat(), end.isoformat()
     rows = api.select("counted_scores",   # dates: a '+00:00' offset would need escaping
                       f"select=user_id&submitted_at=gte.{lo}&submitted_at=lt.{hi}&order=id.asc")
     return len({row["user_id"] for row in rows})
@@ -350,7 +416,8 @@ def active_players(api: Supabase, start: dt.date) -> int:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("--week", help="the week's Monday (YYYY-MM-DD); default this week")
+    parser.add_argument("--week", help="make only this week (its Monday, YYYY-MM-DD); "
+                        "default this week's and, from Sunday, next week's")
     parser.add_argument("--dry-run", action="store_true", help="print the graph, store nothing")
     return parser.parse_args(argv)
 
@@ -361,32 +428,39 @@ def main(argv: list[str] | None = None) -> int:
     if not url or not key:
         print(MISSING_CREDENTIALS, file=sys.stderr)
         return 2
-    start = (week_start(dt.datetime.fromisoformat(args.week).replace(tzinfo=dt.UTC))
-             if args.week else week_start(dt.datetime.now(dt.UTC)))
+    now = dt.datetime.now(dt.UTC)
+    weeks = ([week_start(dt.datetime.fromisoformat(args.week).replace(tzinfo=dt.UTC))]
+             if args.week else weeks_to_make(now))
     api = Supabase(url, key)
-    if api.select("campaigns", f"select=week_start&week_start=eq.{start.isoformat()}"):
-        print(f"campaign for {start} already exists — nothing to do")
-        return 0
+    games = None
+    for start in weeks:
+        if api.select("campaigns", f"select=week_start&week_start=eq.{start.isoformat()}"):
+            print(f"campaign for {start} already exists — nothing to do")
+            continue
+        if games is None:
+            games = api.select("games", "select=game_key,settings_json,seed,first_seen_at&order=game_key.asc")
+        make_week(api, start, games, active_players(api, start, now.date()), args.dry_run)
+    return 0
 
-    games = api.select("games", "select=game_key,settings_json,seed,first_seen_at&order=game_key.asc")
-    active = active_players(api, start)
+
+def make_week(api: Supabase, start: dt.date, games: list[dict], active: int, dry_run: bool) -> None:
     graph = build_campaign(start, games, active, random.Random())
     fields = sum(1 for n in graph["nodes"] if n["kind"] == "field")
     print(f"campaign {start}: {active} active last week -> {fields} field nodes, "
-          f"{len(graph['nodes']) - fields} homes, {len(graph['lanes'])} lanes")
-    if args.dry_run:
+          f"{len(graph['nodes']) - fields} homes, {len(graph['lanes'])} lanes, "
+          f"{graph['allowance']['per_day']} moves a day")
+    if dry_run:
         print(json.dumps(graph, indent=1)[:4000])
         print("dry run — nothing written")
-        return 0
+        return
     try:
         api.insert("campaigns", [{"week_start": start.isoformat(), "graph": graph}])
     except ApiError as err:
         if "409" in str(err) or "23505" in str(err):   # another run beat us to it
             print(f"campaign for {start} was written by another run")
-            return 0
+            return
         raise
     print("stored")
-    return 0
 
 
 if __name__ == "__main__":

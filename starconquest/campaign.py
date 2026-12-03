@@ -33,6 +33,7 @@ Pure core: no pygame.
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import json
 import math
 import time
@@ -69,6 +70,7 @@ class Near:
     why: str                       # attemptStatus's reason for a game started there now
     can: bool                      # would a win there be a move?
     setup: dict                    # its stored setup (`Settings.from_dict`), what a press plays
+    dots: tuple[int, ...] = ()     # the colours of everyone else with passage through it (a tie)
 
     @property
     def name(self) -> str:
@@ -93,6 +95,11 @@ class Status:
     around: tuple[Near, ...] = ()
     lanes: tuple[tuple[int, int], ...] = ()
     week: str = ""                 # the week's first day, "2026-11-23"; blank from an older board
+    # Moves left in the week's allowance, None for a week without one (or a
+    # grace move, which spends nothing); and when the next day's arrive,
+    # server ms, None on the week's last day.
+    left: int | None = None
+    next_at: float | None = None
 
     @property
     def mine(self) -> bool:
@@ -144,6 +151,8 @@ def parse(text: str, received: float) -> Status | None:
             if isinstance(beat, dict) else None,
             crater=str(node.get("name") or ""),
             week=str(body.get("week_start") or ""),
+            left=status["left"] if type(status.get("left")) is int else None,
+            next_at=ms(status.get("nextAt")),
             **_around(body.get("around")),
         )
     except (ValueError, TypeError, KeyError, AttributeError):
@@ -165,7 +174,8 @@ def _around(raw) -> dict:
                 holder=str(held.get("name", "")) if isinstance(held, dict) else "",
                 beat=(int(held["turns"]), int(held["lost"])) if isinstance(held, dict) else None,
                 why=str(status.get("why", "")), can=bool(status.get("can")),
-                setup=dict(n.get("settings") or {})))
+                setup=dict(n.get("settings") or {}),
+                dots=tuple(int(p["hue"]) for p in n.get("passage") or () if isinstance(p, dict) and "hue" in p)))
         ids = {n.node_id for n in nodes}
         lanes = tuple((int(a), int(b)) for a, b in raw.get("lanes", ()) if int(a) in ids and int(b) in ids)
         return {"around": tuple(nodes), "lanes": lanes}
@@ -186,6 +196,29 @@ def _live(status: Status, target: float | None, now: float | None) -> float | No
     return left if left is not None and left > 0 else None
 
 
+def utc_time(ms: float) -> str:
+    """'00:00 UTC': when a day's moves arrive, the board's `utcTime`."""
+    return dt.datetime.fromtimestamp(ms / 1000, dt.UTC).strftime("%H:%M UTC")
+
+
+def moves_left(left: int) -> str:
+    return f"{left} move{'' if left == 1 else 's'} left"
+
+
+def broke(status: Status) -> bool:
+    """Would a win here be a move, but for the allowance having none left?"""
+    return status.left == 0 and status.why in ("spent", "own", "passage")
+
+
+def _next_moves(status: Status, now: float | None) -> str:
+    """When the next moves arrive, for a sentence in the confirm."""
+    if status.next_at is None:
+        return "You've used this week's moves, and there are no more this week."
+    wait = _live(status, status.next_at, now)
+    when = f" (in {minutes(wait)})" if wait is not None else ""
+    return f"You've used this week's moves so far. More arrive at {utc_time(status.next_at)}{when}."
+
+
 # Why a win here would not be a move, in the confirm's words.
 _NOT_A_MOVE = {
     "home-taken": "This home is already claimed, and homes can't be taken.",
@@ -197,14 +230,26 @@ _NOT_A_MOVE = {
                   "only covers a game started before that.",
 }
 
+# What a win would have done, had there been a move left for it.
+_WOULD_HAVE = {
+    "spent": "A win here won't be a campaign move.",
+    "own": "A better score here won't fortify it.",
+    "passage": "A better score here won't take it.",
+}
+
 
 def confirm(status: Status | None, now: float | None = None) -> tuple[str, list[str]] | None:
     """(title, lines) for the confirm before Start, or None when nothing needs
     saying: not a node, a plain open move, your own node, or no name to judge by.
     """
-    if status is None or status.why in ("no-name", "own", "own-home"):
+    if status is None:
         return None
     title = status.heading
+    if broke(status):
+        return title, [_WOULD_HAVE[status.why], _next_moves(status, now),
+                       "It still posts as an ordinary score."]
+    if status.why in ("no-name", "own", "own-home"):
+        return None
     if not status.can:
         reason = _NOT_A_MOVE.get(status.why)
         if reason is None:
@@ -234,6 +279,14 @@ def label(status: Status | None, now: float | None = None) -> str | None:
     if status is None:
         return None
     name = status.name
+    if broke(status):
+        until = f" until {utc_time(status.next_at)}" if status.next_at is not None else " this week"
+        return f"{name}: no moves left{until}"
+    counted = status.left is not None and status.why in ("own", "adjacent", "passage")
+    return _label(status, name, now) + (f" · {moves_left(status.left)}" if counted else "")
+
+
+def _label(status: Status, name: str, now: float | None) -> str:
     if status.why in ("own", "own-home"):
         if status.beat is not None:
             turns, lost, _holder = status.beat
@@ -374,6 +427,10 @@ def _says(n: Near) -> str:
     words: the board's `attemptLines`, shortened."""
     if n.why == "grace":
         return "yours to retake"
+    if n.why == "passage" and n.beat is not None:
+        turns, lost = n.beat
+        take = "beat it to take it" if n.can else "beat it to take it once you have a move"
+        return f"{n.holder}'s, matched at {turns}t / {lost} lost: you can move on from it, {take}"
     if n.can:
         if n.beat is not None:
             turns, lost = n.beat
@@ -382,7 +439,7 @@ def _says(n: Near) -> str:
     if n.why == "own":
         if n.beat is not None:
             turns, lost = n.beat
-            return f"yours at {turns}t / {lost} lost, bettering it raises the bar"
+            return f"yours at {turns}t / {lost} lost, a better score fortifies it"
         return "yours"
     return _BLOCKED.get(n.why, "not a move for you now")
 
@@ -396,6 +453,7 @@ _BLOCKED = {
     "no-home": "claim a home first",
     "late-start": "you've lost your way in here, and a game started now won't take it",
     "no-name": "post a score once so the board knows you",
+    "spent": "no moves left for now",
 }
 
 
@@ -421,12 +479,13 @@ def graph(status: Status | None, pick: int | None = None) -> dict | None:
     """The win screen's picture of a campaign node you hold and its neighbours,
     drawn as the board's campaign page draws the week's map
     (`webapp/js/campaignmap.mjs`): circles at their map positions in their
-    holders' colours, the node just taken ringed in gold, a neighbour a win on
+    holders' colours, the node just taken (or tied) ringed in gold, a dot for
+    each player with passage through a node, a neighbour a win on
     would be a move ringed as open, the pick selected; and a caption naming the
-    pick and where it stands for you. None when the node isn't yours or the
+    pick and where it stands for you. None when the node isn't yours (or tied) or the
     board sent no neighbourhood. A press on any node picks it; a second plays
     it when that is `playable` (`play.over_node`)."""
-    if status is None or not status.mine or not status.around:
+    if status is None or not (status.mine or status.why == "passage") or not status.around:
         return None
     can = playable(status)
     here = status.around[0]
@@ -437,7 +496,7 @@ def graph(status: Status | None, pick: int | None = None) -> dict | None:
             marks.append("selected")
         who = f"held by {n.holder}" if n.holder else "unclaimed"
         nodes.append({"key": node_key(n.node_id), "x": n.x, "y": n.y, "r": n.r, "hue": n.hue, "kind": n.kind,
-                      "text": n.text, "title": n.name, "marks": marks,
+                      "text": n.text, "title": n.name, "marks": marks, "dots": list(n.dots),
                       "aria": f"{n.name}, {'home' if n.kind == 'home' else 'node'}, {n.text} systems, {who}"})
     lanes = [[node_key(a), node_key(b)] for a, b in status.lanes]
     picked = next((n for n in status.around if n.node_id == pick), None) if pick is not None else None
@@ -445,7 +504,9 @@ def graph(status: Status | None, pick: int | None = None) -> dict | None:
         again = " — choose it again to play it" if picked.node_id in can else ""
         caption = f"{picked.name} · {_says(picked)}{again}"
     else:
-        yours = f"{here.name} is your home." if here.why == "own-home" else f"{here.name} is yours."
+        yours = (f"{here.name} is your home." if here.why == "own-home" else
+                 f"You matched {here.holder} on {here.name}: it stays theirs, but you can move on from it."
+                 if here.why == "passage" else f"{here.name} is yours.")
         ringed = " Ringed: a win there takes it." if any(n.can for n in status.around) else ""
         caption = f"{yours} Choose any node to see where it stands.{ringed}"
     return {"nodes": nodes, "lanes": lanes, "caption": caption}

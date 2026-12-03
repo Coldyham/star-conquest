@@ -6,18 +6,38 @@
 {% block main %}
   <a class="back" href="index.html">← All maps</a>
   <h1>Campaign</h1>
-  <p class="lede">
-    A new map every week. Win a home to join, then take nodes next to yours
-    &mdash; somebody else's only by beating their score there. Homes can't be
-    taken. Most nodes held at Monday 00:00 UTC wins the week.
-  </p>
-  <p class="lede">
-    <strong>Half an hour's grace.</strong> If the node you were playing, or
-    attacking from, is taken while you play, a win posted within 30 minutes
-    still counts.
-  </p>
-
+  <details id="intro" class="intro-fold">
+    <summary><h2 class="section-title">How the campaign works</h2></summary>
+    <p class="lede">
+      A new map every week. Win a home to join, then take nodes next to yours
+      &mdash; somebody else's only by beating their score there. Homes can't be
+      taken. Most nodes held at Monday 00:00 UTC wins the week. If every
+      home is taken, the next player can open a new campaign on the same map with
+      its own winner.
+    </p>
+    <p class="lede" id="intro-allowance" hidden>
+      <strong>A few moves a day.</strong> Each day from 00:00 UTC adds moves to
+      your allowance, and the ones you don't use carry over to the end of the
+      week. Taking a node, or bettering your own score on one, spends a move;
+      claiming a home, matching a score, or a win inside the grace doesn't. The
+      count is above the map, and every node says whether a win there would use
+      one.
+    </p>
+    <p class="lede">
+      <strong>Half an hour's grace.</strong> If the node you were playing, or
+      attacking from, is taken while you play, a win posted within 30 minutes
+      still counts.
+    </p>
+    <p class="lede">
+      <strong>Matching opens the way.</strong> Tie the holder exactly, same turns
+      and same losses, and the node stays theirs but you can move on from it as
+      if it were yours. A dot in your colour marks it. If they better their
+      score, you'll need to match it again.
+    </p>
+  </details>
   <nav class="weeks" id="weeks"></nav>
+  <div id="best" class="campaign-best" hidden></div>
+  <nav id="campaigns" class="campaign-picker" aria-label="This week's campaigns" hidden></nav>
   <p class="campaign-status" id="status"></p>
   <div id="map" class="campaign-map loading">Loading…</div>
   <div id="replay" class="campaign-replay" hidden></div>

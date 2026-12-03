@@ -22,8 +22,9 @@ campaign fleets proposal (decided against). Split out of
   `js/crowns.mjs` only orders rows; `tests/test_crowns_sql.py` runs the SQL
   against a real Postgres when `SC_TEST_PG` is set.
 - **The weekly campaign stores its map and derives its state.**
-  `tools/campaign.py` (the hourly worker; a no-op once the week's row exists)
-  writes one `campaigns` row per Monday-to-Monday UTC week: field nodes laid
+  `tools/campaign.py` (the hourly worker; it makes a week from the Sunday
+  before, hidden from the public until its Monday, and is a no-op once the row
+  exists) writes one `campaigns` row per Monday-to-Monday UTC week: field nodes laid
   out by `mapgen` with half again a game board's extra lanes
   (`FIELD_EXTRA_EDGE_FRACTION`), each an unplayed seed on an existing non-hand-drawn config
   of at most `config.STANDARD_MAX_NODES` systems (`FAMILY_MAX_NODES`: one
@@ -38,7 +39,9 @@ campaign fleets proposal (decided against). Split out of
   loss splits the field, so a single par-tight score there walls off what lies
   behind it) gets one of the week's biggest maps and never a "?"; meshing the
   field until there were none (1.2) cleared them but turned a big week into a
-  web, so the few left are made the hardest to lock down instead. Every node deals seat 1, the
+  web, so the few left are made the hardest to lock down instead. The field is
+  drawn within size bands (`SIZE_BANDS`; see "Field maps by size"), homes from
+  the whole pool. Every node deals seat 1, the
   player's, the default bot (`_node_setup`): a "?" once dealt it `random` and a family
   copied a watched `knower`, and a game started on Autoplay and rewound to play
   by hand resets that seat (`app.forget_unplayed_bot`), so its win missed the node
@@ -53,7 +56,11 @@ campaign fleets proposal (decided against). Split out of
   first win from a player without one and can't be taken; a field node falls
   to a win posted while holding a neighbour (or within `GRACE_MS` of losing
   one, or the node itself), and a held one only to a strictly better score; see "The grace
-  period" in this file. A bad week is remade by deleting its row
+  period" in this file. An exact tie gives passage through the node instead
+  (see "Passage: a tie lets you through"). A week can hold several campaigns on
+  its one graph: `foldWeek` seats each home claim (a new campaign opens once
+  every home in the newest is taken, one home per player per week) and folds
+  each from its own players' scores (see "Parallel campaigns"). A bad week is remade by deleting its row
   (`tools/admin.py delete-campaign`, audited with the old graph) and letting
   the worker run again; scores already posted on its nodes stay on their maps
   but stop counting toward the week. The Advanced slider ranges live in `settings` (`ADV_*`) for
@@ -149,6 +156,39 @@ out, and `_mystery` rolls its knobs again until they pass.
   shows it as one again. It labels the slow node but still deals it, and
   flags the playable rolled ones too.
 
+## Field maps by size
+
+**Built 2026-12-01.** The worker drew every node uniformly over config
+*families*, however often each was played, and every daily, map and puzzle,
+adds a family a day. By the week of 2026-11-30 the pool was 180 families, 57 of
+them under 10 systems (34 daily puzzles), and since the puzzle began 7 to 9 of
+each week's new families were that small, about 40%. That week dealt four field
+nodes of 7 systems or fewer and was an easy Monday rush.
+
+So the field is now drawn within bands of systems (`SIZE_BANDS`), per 12 field
+nodes and scaled in proportion (fewest rounded down, most up; `band_limits`):
+
+| Systems | Per 12 | Per 40 |
+|---|---|---|
+| under 10 | 2–4 | 6–14 |
+| 10–19 | 2–6 | 6–20 |
+| 20–29 | 2–5 | 6–17 |
+| 30+ | 1–4 | 3–14 |
+
+- **Random within the bands.** The "?" nodes are rolled first and count toward
+  their band (they may overfill one, which is then full). Each other field node
+  draws from the families whose own size is in a band still open
+  (`_open_bands`), and is redrawn if the map as dealt (a symmetric deal grows
+  one) lands outside them. Once the slots left are only enough for the bands
+  still short of their fewest, only those are open.
+- **A band the pool lacks owes nothing**, so a thin board still fills its week.
+- **Homes are drawn from the whole pool**: a quick home is a quick way in.
+- **Cut nodes still take the biggest field maps**, after the draw, as before.
+- **Measured on the real pool** (50 weeks dealt for 2026-12-07 at 12 field
+  nodes): the old draw put 37 of 50 weeks outside these limits and 12 had five
+  or more maps under 10 systems; with the bands none is outside, averaging 3.2,
+  4.7, 2.5 and 1.6 per band. Weeks already dealt are stored and never move.
+
 ## Node names: lunar craters
 
 A node is named after a crater on the Moon, the way a game's systems are named
@@ -198,10 +238,12 @@ play/step buttons, and under the standings is a stacked chart of field nodes
 held over time. Both are worked out from the same `fold`, never stored:
 
 - **One frame per move** (`campaign.weekHistory`): `fold`'s `onMove` hook
-  snapshots `holders` after each capture. `fold` replaces a holder's entry
+  snapshots `holders` after each move. `fold` replaces a holder's entry
   rather than editing it, so a shallow copy of the map is the whole snapshot.
-  A holder bettering their own score is not a move and makes no frame. The
-  last frame is the live map, so the replay can't disagree with it.
+  A holder bettering their own score is a move with a frame (`fortify`), since
+  it spends one from the allowance, so the replay shows every move a player
+  spent and what they have left is easy to count (2026-12-02). The last frame
+  is the live map, so the replay can't disagree with it.
 - **"Now" is the end of the scrubber, and only there is the page live**: the
   cyan "you can attempt" rings and the attempt note appear only at "now". A
   past frame shows who held what then, rings the node that move changed in
@@ -241,7 +283,7 @@ losing that access.
   in progress when the neighbour went, not a long campaign of play from
   memory.
 - **The node itself counts too.** Holding the node is access just as holding
-  a neighbour is. So a holder replaying their own node to raise the bar, who
+  a neighbour is. So a holder replaying their own node to fortify it, who
   loses it mid-game and has no neighbour left, can still take it back inside
   the grace.
 - **Only for a game started with access.** The grace runs from the loss, but
@@ -381,12 +423,92 @@ The game and the board are one site, so the game can ask before it plays.
   boxes in a grid read as a different thing from the board's map; a node should
   look the same wherever it is shown.
 
-## A daily allowance of moves (proposed)
+## Passage: a tie lets you through
 
-**Proposed 2026-11-05, not built.** A brake on the Monday sweep that is a
-count, not a clock, and needs no notification: each UTC day of the week adds
-moves to a player's allowance, unused moves carry forward within the week, and
-a win posted with nothing left is not a move. Like everything else in the
+**Built 2026-12-01.** A win that exactly matches a field node's holder, the
+same turns *and* the same lost, posted with access, leaves the node theirs but
+gives the matcher *passage*: they may move on from it as if they held it.
+
+### Why
+
+The campaign could be dominated two ways: by speed (a Monday sweep before
+anyone else arrives, which "A daily allowance of moves" is aimed at) and by
+lockout. Lockout is the worse one. A home has one lane, so a par-tight score on
+its edge node walls a newcomer in for the week, and a cut node does the same to
+whatever lies behind it. Beating a score can be impossible when the holder
+found the best line; matching it never is, since the same orders replay to the
+same result. So a tie guarantees no score can shut anybody out, while taking
+the node still needs a better one. The holder's answer is to play better, not
+to have posted first.
+
+### The rule
+
+- **Derived in `fold`, like everything else.** `fold` keeps each player's best
+  win posted with access per node, and `passage` (`Map<nodeId, Map<key, {key,
+  name, since}>>`) is everyone whose best equals the holder's by
+  `compareScores` exactly. `heldSince` counts passage as holding, so access,
+  the grace and `attemptStatus` all read it without a rule of their own.
+- **A full match, not turns alone.** Turns alone was measured too (below) and
+  is easier, but the lost count is part of the score everywhere else; a tie is
+  what `compareScores` calls a tie.
+- **The tie needs access**, as a move does: a player with no way to the node
+  gets nothing from matching it.
+- **Fortifying ends it.** When the holder betters their score, or someone
+  takes the node with a better one, every passage that no longer ties goes,
+  stamped in `lostAt` at that moment, so the grace covers a game already under
+  way through it exactly as it covers a lost neighbour. Match the new bar to
+  get it back.
+- **A tie takes nothing.** It changes no holder, makes no capture, and spends
+  nothing from the allowance. It is still a move in the week's history
+  (2026-12-02): a tie that gives passage the matcher didn't have is in
+  `fold`'s `moves` (`tie: true`, `from` the holder) and makes a replay frame
+  and a feed line ("matched … on …"), since a dot that appears with no move to
+  explain it reads as a bug. Posting the same tie again is no second move.
+- **`attemptStatus` says `passage`** on the tied node itself (`can`, since a
+  better score still takes it), and `adjacent` on its neighbours.
+
+### No past week moves
+
+All ten weeks to date (2026-09-28 to 2026-11-30) fold identically under the new
+rule: same captures, holders and standings. Ties happened only from
+2026-11-16 (14 exact, 26 on turns alone, between the two names playing then),
+and every one was on a node whose neighbours the matcher could already reach.
+So there is no version flag in the week's graph: the rule is simply on for
+every week. The live week at the change gained passage (a dot) but no move.
+
+### On the map
+
+- **A dot per player with passage**, in their colour (`playerHue`), in an arc
+  centred over the node (`campaignmap.dotSpots`, `node.dots`). Any number fits:
+  the arc widens. `PAD` grew from 40 to 48 so the biggest node's dots stay in
+  the frame.
+- **On the replay too.** Each frame carries `passage` as it stood after
+  that move (`weekHistory`; `fold` replaces the map rather than editing it), so
+  a scrubbed map draws the dots of its moment. Before 2026-12-02 frames were
+  captures only and the scrubbed map drew no dots.
+- **The node panel** names the matchers, and `attemptLines` tells a matcher
+  they can move on from it but it stays the holder's.
+- **The game's win screen** draws the neighbourhood after a tie too
+  (`campaign.graph` takes `passage` as it takes `own`), with the dots
+  (`/api/campaign`'s `around` sends `passage` per node; `Near.dots`), so a
+  tie never reads as a wasted win.
+- Two near-identical hues are still possible (`playerHue`; `open.md`), as
+  they are for holders.
+
+### What stays as it was
+
+Big maps on cut nodes (`cut_nodes`) are kept: a tie on one is still a hard
+game, and changing the generator would move every week dealt from now.
+
+## A daily allowance of moves (built)
+
+**Proposed 2026-11-05, built 2026-12-01; on from the first week the worker
+deals once it ships (weeks already stored have no rate).** A brake on the Monday
+sweep that is a count, not a clock, and needs no notification: each UTC day of
+the week adds moves to a player's allowance, unused moves carry forward within
+the week, and a win posted with nothing left is not a move. Taking a node and
+fortifying your own both spend one, so a player chooses between
+expanding and defending. Like everything else in the
 campaign it is derived in `fold`, never stored. The constraint it is built
 around: **a player must always be able to take the whole board in a week**,
 and **nobody should play a game that can't gain them anything without being
@@ -394,8 +516,9 @@ told first**.
 
 ### What the real weeks say
 
-All six weeks to date (2026-09-28 to 2026-11-02) were the minimum field, 12
-field nodes and 4 homes, with one or two names, replayed through `fold`:
+All ten weeks to date (2026-09-28 to the live week of 2026-11-30, counted
+2026-12-01) were the minimum field, 12 field nodes (4 homes; 5 in the 9 Nov
+week), with one or two names, replayed through `fold`:
 
 | Week | Names | Field moves (steals) | Moves per active day |
 |---|---|---|---|
@@ -404,33 +527,75 @@ field nodes and 4 homes, with one or two names, replayed through `fold`:
 | 12 Oct | 1 | 12 (0) | 2, 4, 6 |
 | 19 Oct | 1 | 10 (0) | 1, 5, 1, 3 |
 | 26 Oct | 2 | 12 (0) | 7, 5 |
-| 2 Nov | 2 | 15 (6) | 6, 2, 3; the other name 4 |
+| 2 Nov | 2 | 17 (6) | 6, 2, 3, 2; the other name 4 |
+| 9 Nov | 2 | 13 (2) | 3, 4, 4; the other name 1, 1 |
+| 16 Nov | 2 | 30 (18) | 3, 13, 3; the other name 1, 7, 3 |
+| 23 Nov | 2 | 44 (32) | 4, 3, 5, 3, 3, 1, 1; the other name 3, 11, 1, 5, 2, 2 |
+| 30 Nov (Mon–Tue) | 2 | 21 (9) | 14, 1; the other name 5, 1 |
 
-The board is cleared in bursts: two to four active days a week at five to
-seven moves each, never a little every day. Counting the real moves against a
-cap (first-order, ignoring knock-on): a cap reset each midnight refuses 39 of
-76 moves at 2 a day, 24 at 3, 13 at 4, and at 3 the 26 Oct week (7 then 5)
-ends on 6 nodes. **A per-day cap that resets is the wrong shape**: any number
-low enough to brake a Monday sweep stops a twice-a-week player clearing the
-board. A banked allowance at 3 a day refuses 17, every one in an early-week
-burst, and every week stays clearable by Sunday.
+The 2 Nov week was first counted on 2026-11-05, before its last two moves.
 
-Six weeks of essentially one player on the smallest field say what is
-comfortable for a solo clear, not how a contested week feels.
+Until mid-November the board was cleared in bursts: two to four active days a
+week at five to seven moves each, never a little every day. From 16 Nov the
+weeks were contested: steals became most of the moves, and a single day ran to
+11 to 14. Counting the real moves against a cap (first-order, ignoring
+knock-on): a cap reset each midnight refuses 99 of 186 moves at 2 a day, 66 at
+3, 45 at 4, and at 3 the 26 Oct week (7 then 5) ends on 6 nodes. **A per-day
+cap that resets is the wrong shape**: any number low enough to brake a Monday
+sweep stops a twice-a-week player clearing the board. A banked allowance at 3
+a day refuses 43, every one on a Monday to Wednesday (the 30 Nov Monday alone
+13 of them), and every week stays clearable by Sunday.
+
+The first six weeks were essentially one player clearing alone; the last four
+are two names trading nodes, still on the smallest field.
+
+**Charging for defence.** The same weeks hold 26 times a holder bettered their
+own score on a field node: 0 to 2 a week while one player cleared alone, then
+2, 10 and 3 in the three contested weeks. Counted as spends, banked and
+first-order as above:
+
+| Rate (banked) | Defence | Spends | Refused |
+|---|---|---|---|
+| 3 a day | free | 186 | 43 |
+| 4 a day | free | 186 | 24 |
+| 4 a day | spends one | 212 | 38 |
+
+So 4 a day with defence charged brakes about as hard as 3 a day with it free,
+but the extra cost lands on contested weeks, where the choice between taking
+and holding matters, and the whole board (12 of 28 a week) stays easily in
+reach.
+
+Recounted 2026-12-02 through today's `fold` (uncapped, field captures and
+fortifications as spends, the 30 Nov week to the end of Tuesday), which counts a
+few moves differently from the first count above: 184 spends with defence
+free, 211 with it charged (27 fortifications). Refused, banked and first-order:
+
+| Rate (banked) | Defence free | Defence spends one |
+|---|---|---|
+| 3 a day | 39 | 59 |
+| 4 a day | 20 | 35 |
+| 5 a day | 12 | 21 |
+| 6 a day | 7 | 13 |
+
+At 5 a day with defence charged, every refusal falls in a contested week (1 on
+2 Nov, 3 on 16 Nov, 8 on 23 Nov, 9 on 30 Nov's Monday and Tuesday); the
+one-player weeks refuse nothing. It is the step to take if 4 feels too tight in
+playtests, or if more players spend more of the week trading nodes back.
 
 ### The rule
 
 - **The allowance is banked.** After day *d* of the week (Monday is day 1,
   UTC), a player has `rate × d` moves less those already made. A latecomer
   joining on Thursday has Monday's to Thursday's waiting.
-- **The rate scales with the field**: `ceil(field / 4)` a day, field nodes
-  only, so 3 on a 12-node field and 10 on a 40-node one (`FIELD_PER_PLAYER`
-  is 4). The whole board is in reach by Thursday, leaving Friday to Sunday for
-  retakes; the 2 Nov week needed six.
-- **What spends one: a field win that changes the holder**, of an empty node or
-  a held one. **What spends none**: a home claim (it is how you join);
-  bettering your own score on a node you hold (defence is always free); a loss;
-  a win that doesn't beat the holder (attempts are never punished).
+- **The rate scales with the field**: `ceil(field / 3)` a day, field nodes
+  only, so 4 on a 12-node field and 14 on a 40-node one. The whole board is in
+  reach by Wednesday, leaving the rest of the week for retakes and defence.
+- **Posting a better score on a field node spends one** (any win, on an empty
+  one), whoever held it before. **Nothing else does**: not a home claim (it is how you join), a
+  loss, a win that doesn't beat the best, or a tie.
+- **A defence with nothing left is an ordinary score.** It stands on the
+  leaderboard but doesn't fortify the node, exactly as a win posted with nothing
+  left takes nothing.
 - **A move that counts only through the grace spends nothing.** The grace
   exists for a game already under way when its access went. That game can't
   be warned at Start, so spending an allowance it may not have would bring
@@ -440,46 +605,65 @@ comfortable for a solo clear, not how a contested week feels.
   started on one remaining move can't all count. Only the first win posted
   spends it, and the game says so (below).
 - **The rate is written into the week's graph** by `tools/campaign.py`
-  (`allowance: {per_day}` beside `nodes`, `GRAPH_VERSION` 2). A week without
-  it folds uncapped, so past weeks never change, and a change of rate never
-  moves a week already dealt.
+  (`allowance: {per_day}` beside `nodes`, `GRAPH_VERSION` 2,
+  `moves_per_day`). A week without it folds uncapped (`perDay` null), so past
+  weeks never change, and a change of rate never moves a week already dealt.
+- **What counts as "only through the grace"** is decided in `fold` as the
+  access check is: a win spends when the player holds the node's neighbour (or
+  has passage through it or a neighbour) at posting; one that is a move only
+  because of a node lost within `GRACE_MS` spends nothing.
+- **A spent-out win is still recorded for passage.** It needed access, so if
+  the holder later changes to a score it ties, it gives passage like any other
+  tie, which is free.
 
 ### Signposting
 
 The allowance is only fair if nobody finds out about it from a win that didn't
 move. Every place that already says whether a win would be a move says this
-too, through `attemptStatus` (a new `why: "spent"`, plus `left`, and `nextAt`
-when it is 0) and `attemptLines`, so the page, the map page and the game word
-it once:
+too, through `attemptStatus` (`left` and `nextAt` on every answer for a named
+player on a capped week; `why: "spent"` where a win would otherwise be a move;
+`can: false` on a `passage` node with nothing left) and `attemptLines`, so the
+page, the map page and the game word it once:
 
-- **The campaign page header**, for a player with a name: "2 moves left · +3
-  at 00:00 UTC (in 5 h 12 min)". At 0, "No moves left today; 3 more at
-  00:00 UTC". Shown all week, not only near the limit, so the count is known
-  before it matters.
-- **The node panel and game.html's note** on a field node that would be a
-  move: "You can make this move (1 of 2 left today)". With none left:
-  "You've used this week's moves so far. A win here won't count until
-  00:00 UTC (in 5 h 12 min)." A node you hold says that bettering it is
-  free.
-- **The game's Start confirm** (`campaign.confirm`, the one modal) asks when a
-  win would spend nothing because there is nothing to spend, as it does for
-  `late-start`, and says when the next move arrives. With one move left it
-  doesn't ask, but the modal-free path still shows the count in the side
-  panel.
-- **The side panel reminder** (`main.campaign_tick`) carries the count, and
-  the refresh every `REFRESH_S` catches a move spent elsewhere mid-game:
-  "Your last move was used on node 6. This win won't count until 00:00 UTC."
+- **The campaign page header** (`allowanceText`), for a player with a name,
+  viewing their own campaign: "2 moves left · +4 at 00:00 UTC (in 5 h 12
+  min)." At 0, "No moves left; 4 more at 00:00 UTC (in …)". On Sunday, "1
+  move left, the last of the week." or "No moves left this week." Shown all
+  week, not only near the limit. The intro's "A few moves a day" paragraph
+  shows only on a week that has an allowance.
+- **The node panel and game.html's note** (`attemptLines`): "You can make
+  this move (2 moves left)." With none left: "You've used this week's moves
+  so far, so a win here won't take it until 00:00 UTC (in 5 h 12 min)." A
+  node you hold: "Yours. A better score here fortifies it, using one of
+  your 2 moves left.", and with none left, that it won't until then. A
+  home claim carries no count, since it spends nothing.
+- **The game's Start confirm** (`campaign.confirm`) asks when a win would be a
+  move but for the allowance (`campaign.broke`: `spent`, `own` or `passage`
+  with `left` 0), and says when the next moves arrive. With one move left it
+  doesn't ask.
+- **The side panel reminder** (`campaign.label`) carries the count ("Node 3:
+  open · 2 moves left"), or "Node 3: no moves left until 00:00 UTC"; the
+  refresh every `REFRESH_S` catches a move spent elsewhere mid-game. The
+  proposal's "Your last move was used on node 6" was not built: the answer
+  doesn't say where the move went.
+- **The win screen's map** says "no moves left for now" on a node that would
+  otherwise be open (`_BLOCKED["spent"]`), and a passage node "beat it to take
+  it once you have a move".
 - **Never a countdown to the minute beside the grace's.** That was the
   cooldown's failure ("post within 12 min" next to "plays in 40"). The grace
   line stays the one timer, and the allowance always reads as a count with a
-  time of day ("at 00:00 UTC"), not a second clock. When the grace applies,
-  only the grace line shows, since a grace move spends nothing.
+  time of day ("at 00:00 UTC"), not a second clock. A grace answer carries no
+  `left`, since a grace move spends nothing.
 
 ### Left to decide
 
-- **The rate.** `ceil(field / 4)` is fitted to one solo player on 12 nodes.
-  On a contested field the slack for retakes matters more. Playtest a
-  contested week before tuning.
+- **The rate.** `ceil(field / 3)` is measured on ten weeks of 12 nodes, four
+  of them contested by two names; the counts are first-order, and players
+  will play differently once moves cost something. Playtest a contested week
+  before tuning.
+- **A solo player polishing their own times** burns moves for no strategic
+  reason. Accepted as a choice they are told about at Start; revisit if it
+  shows up as complaints.
 - **Whether a home claim should start the bank.** As written, a latecomer has
   the whole week's allowance at once, so a Thursday joiner can sweep. The
   brake was aimed at the Monday sweep before anyone else had arrived, and a
@@ -489,15 +673,162 @@ it once:
   a node pay equally. Whether a retake of your own lost node (outside the
   grace) should be cheaper is open.
 
-### What building it would touch
+### Where it lives
 
-`fold` (count spent moves per player against the graph's `allowance`; a skipped
-move changes nothing, like a win without access), `attemptStatus` and
-`attemptLines` (the `spent` reason, `left`, `nextAt`), the campaign page's
-header, `NOT_A_MOVE`, `starconquest/campaign.py` (`Status` and `confirm` read
-the new fields; the reminder text), `tools/campaign.py` (write `allowance`,
-`GRAPH_VERSION` 2), and tests in `leaderboard/tests/campaign.test.mjs` and
-`tests/test_campaign.py`, including a version-1 week folding as before.
+`fold` (`spent`, `earned`, `perDay`), `allowance`, `attemptStatus`,
+`attemptLines` and `allowanceText` in `leaderboard/js/campaign.mjs`; the page
+header and intro (`campaign-page.mjs`, `campaign.html`);
+`starconquest/campaign.py` (`Status.left`/`next_at`, `broke`, `confirm`,
+`label`, `_says`); `tools/campaign.py` (`moves_per_day`, `GRAPH_VERSION` 2).
+Tests: `leaderboard/tests/campaign.test.mjs` (a week without an allowance
+folds uncapped), `campaign-function.test.mjs`, `tests/test_campaign.py`,
+`tests/test_campaign_status.py`.
+
+## Parallel campaigns, friends' campaigns and the week's best
+
+**Parallel campaigns and the week's best built 2026-12-01; friends' campaigns
+proposed.** When more players turn up than one week's graph can hold, a full
+campaign opens a parallel one on the same graph with its own winner, and a
+derived table names who had the best score on the most of the week's maps,
+whatever campaign they played in. Both are derived in `foldWeek` from posted
+scores. A group of friends having a campaign of their own is the one part that
+would store anything: that it exists, and who joined it.
+
+The player's word is *campaign*: "Campaign 1", "Campaign 2". The docs once said
+*graph* for one; the graph is the stored map, shared by every campaign that week.
+
+### A week's size: at most 12 homes, 3 field nodes each (built 2026-12-01)
+
+The worker sizes a week from last week's players: `home_count` is players +
+`HOMES_SPARE` (2) within `HOMES_MIN` to `HOMES_MAX` (4 to 12), and `field_count`
+is `FIELD_PER_HOME` (3) per home, so 12 to 36 field nodes. Weeks already stored
+keep their graphs.
+
+Before, the field was 4 per player within 12 to 40 nodes and homes had no
+ceiling of their own. Past about 10 players the field stopped and homes kept
+growing, and `_layout` hands `peripheral_starts` at most one home per field
+node (`min(n_homes, n_field)`), a silent cap of 40. Once homes outnumber the
+rim, the "edge" nodes it picks are inside the field, and a home pushed
+`HOME_OFFSET` out from an inside node lands among the field. Measured over 20
+seeds per row with `_layout`:
+
+| active last week | field | homes asked | built | home lanes crossing a field lane | homes within 60 units of another node |
+|---|---|---|---|---|---|
+| 10 (old sizing) | 40 | 12 | 12 | 0.1 | 0.5 |
+| 20 (old sizing) | 40 | 22 | 22 | 0.8 | 2.9 |
+| 30 (old sizing) | 40 | 32 | 32 | 3.5 | 7.5 |
+| 40 or more (old sizing) | 40 | 42 or more | 40 | 5.6 | 11.6 |
+| 10 or more (now) | 36 | 12 | 12 | 0.05 | 0.65 |
+
+The meshing (`FIELD_EXTRA_EDGE_FRACTION` 0.6) still leaves fewer cut nodes than
+a game board's 0.4 at every size: over 200 layouts, 4.6 against 7.9 at 21 field
+nodes.
+
+**What the cap leaves open is a full week.** With 12 homes, a 13th player would
+be turned away, as would a third new player in any week below the cap.
+Parallel campaigns answer it.
+
+### Parallel campaigns (built 2026-12-01)
+
+- **Every campaign is the same stored week.** The same field and home maps, the
+  same seeds, so one `campaigns` row, one embargo and one `campaign_games` match
+  per map. Nothing in the worker or the schema changed.
+- **`seatings` gives each home claim a campaign.** A win on a home taken in
+  campaign 1 is still refused (`home-taken`) while any home in campaign 1 is
+  free. Once every home in the newest campaign is taken, the next home win
+  opens another. Posting order decides it, as everything in `fold` does.
+- **One home per player per week.** A player seated anywhere gets no second
+  home (`has-home`), so a second home win never opens or joins a later
+  campaign. Without this, a player could open a campaign of their own just to
+  sweep an empty field. It also keeps "would this be a move?" one question
+  against one campaign (`stateFor`).
+- **Each campaign folds only its players' scores** (`foldWeek`): their field
+  scores and each player's one home claim, so a home win refused earlier never
+  counts later. A record set in campaign 2 never takes a node from its holder
+  in campaign 1. Captures, grace, passage and the allowance work per
+  campaign unchanged, and a week with one campaign folds exactly as `fold` did,
+  so no past week moves.
+- **Someone with no home is asked about the campaign a home win would seat them
+  in** (`foldWeek`'s `open`): the newest, or a new empty one once that is full.
+  `/api/campaign` answers in the asker's campaign and says which (`campaign`,
+  `campaigns`); the map page's note and the badges read it the same way. A week
+  is won by topping your own campaign's standings.
+- **The page shows one campaign at a time**, the viewer's own (or the one they
+  would join) by default, with a picker giving each campaign's players and
+  marking yours (`?campaign=`, 1-based). Above the picker is the week's best;
+  below it, that campaign's map, replay, standings, territory and moves. Viewing
+  someone else's campaign, the node card says which one your moves count in,
+  and no node is ringed. With one campaign the picker and the week's best are
+  hidden and the page is as it was.
+- **A full week still opens on the full campaign**, for a viewer with no home
+  (or no remembered name): an empty map shows nothing happening. The picker then
+  also lists the next campaign as "Campaign N · new" (`offersNew`), the status
+  line says every home is taken and a home win starts it, and picking it shows
+  the empty map with every home ringed. Only a live week offers one.
+
+**The catch is a lonely campaign.** The first player to spill over is alone in
+campaign 2 and takes nodes unopposed until someone else joins. A campaign that
+opens on Thursday is the latecomer's problem one campaign already has. The
+week's best is the counterweight: winning campaign 2 alone does not make you the
+week's best player.
+
+### Friends' campaigns (proposed)
+
+A group of friends who want to play only each other get a campaign of their own,
+on the same week's maps. It cannot be truly private: their scores are posted
+like any other, count on each map's records and in the week's best, and their
+replays lift with the embargo.
+
+Membership cannot be derived: nothing in a public score says its poster meant
+to join a group. The smallest stored version:
+
+- **A group row**: week, an id, a display name, made through an endpoint. The
+  link to it carries the id. Anyone with the link can join, which is the point
+  among friends; claimed names stop anyone posting under a member's name.
+- **Only the home claim carries the id.** It travels as per-score metadata, the
+  way `Challenge.campaign` reaches `scores.campaign_start`: a new `Challenge`
+  field and a `scores` column on the column grant (`test_schema_grants`).
+  Never a `Settings` field, which would break `campaign_games`' jsonb match and
+  the node would never see the score. A member's later field scores follow the
+  membership `fold` derives from the claim.
+- **A group's campaign is folded like any parallel one**, from its members'
+  scores only. It needs no overflow; a group that outgrows its homes turns the
+  next friend away.
+- **One home per player per week still holds** (decided 2026-12-01): a player
+  is in a friends' campaign or a public one, never both, so `stateFor` still
+  has one answer. A home claim carrying a group id seats its poster in that
+  group and is never a public claim; an untagged one never joins a group.
+
+### The week's best (built 2026-12-01)
+
+`weekBest`: for each of the week's nodes (field and homes), the best score
+posted on its map, a tie going to the earlier post as `crown_holders` credits
+it; then nodes per player, ranked by count and then by who reached it first.
+Anyone counts, seated or not (decided 2026-12-01): it is almost always someone
+who was playing anyway, and if not, that is worth knowing. It reads the same
+rows as the campaign (`campaign_scores`: counted, hand-played), so it needs no
+query of its own. The page shows it above the picker once a week has two
+campaigns, folded shut with the leader in its heading ("so far" while the week
+is live); opened, the top five.
+
+It is a different contest from the campaign. It ignores reach, so it rewards
+playing every node's map well rather than holding ground, as crowns do. That is
+what makes it the counterweight to a lonely campaign, and what compares a
+friends' campaign with the public ones.
+
+### Left to decide
+
+- **What the in-game status says** about which campaign a player is in. The
+  game reads `/api/campaign`'s answer in the player's own campaign already, but
+  never names it.
+
+### What friends' campaigns would touch
+
+Friends' campaigns: the group table, its RLS and grants, an endpoint,
+`seatings` (a tagged claim seats its poster in the group), the `Challenge`
+field and `scores` column, `campaign_scores` passing the column through, the
+link and the page's join flow, and the group in the picker. Tests in
+`leaderboard/tests/campaign.test.mjs` and `tests/test_campaign.py`.
 
 ## Campaign fleets (decided against)
 
@@ -580,7 +911,7 @@ neighbours race for a node, so no new rule is needed.
 
 The campaign page would show every fleet in flight, with its source, target
 and ETA. A holder's answer is the one the rules already give: better your own
-score on the node to raise the bar an attacker must clear.
+score on the node to fortify it, so an attacker must beat the new score.
 
 It warns of a *claim window*, not of play. An attacker can play the node's map
 whenever they like, before launching or during the flight, and post when the

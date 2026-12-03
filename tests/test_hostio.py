@@ -6,10 +6,12 @@ command, then `hostio.drain` and `hostio.reply`), with nothing but dicts.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from starconquest import hostio, pbp, share, webstore
-from starconquest.paths import WEB_ANIMATE_TURNS_KEY
+from starconquest.paths import WEB_ANIMATE_TURNS_KEY, WEB_LOG_OUTBOX_KEY, WEB_LOG_SENT_KEY
 
 PAGE = {"origin": "https://deploy-preview-9--star-conquest.netlify.app",
         "hostname": "deploy-preview-9--star-conquest.netlify.app",
@@ -109,13 +111,103 @@ def test_quick_post_and_the_signed_in_name_go_through_the_bridge():
     assert asked.poll() == (pbp.OK, "Ada")
 
 
-def test_a_replay_upload_is_fired_and_forgotten(monkeypatch):
+def _upload(monkeypatch, turns: int = 5, match: str = "00112233445566ff"):
+    """Post a stand-in log of ``turns`` turns; answer the upload requests it made."""
     monkeypatch.setattr(share, "worth_sending", lambda log: True)
-    monkeypatch.setattr(share, "row_for", lambda log, key: {"match_id": "m", "key": key})
-    assert share.post_log(object(), "k")  # pyright: ignore[reportArgumentType]
-    [effect] = hostio.drain()
-    assert effect["t"] == "fire" and effect["url"] == share.log_url()
-    assert '"key": "k"' in effect["body"]
+    monkeypatch.setattr(share, "row_for", lambda log, key: {"match_id": log.match_id,
+                                                            "turns": log.turn_count, "key": key})
+    assert share.post_log(SimpleNamespace(match_id=match, turn_count=turns), "k")  # pyright: ignore[reportArgumentType]
+    return [e for e in hostio.drain() if e["t"] == "http"]
+
+
+def test_a_replay_upload_is_asked_of_the_page_and_its_answer_read(monkeypatch):
+    [ask] = _upload(monkeypatch)
+    assert ask["url"] == share.log_url() and not ask["signed"]
+    assert '"key": "k"' in ask["body"]
+    assert share.upload_state("00112233445566ff") == share.SENDING
+    hostio.reply(ask["req"], "ok", '{"stored": "00112233445566ff"}')
+    assert share.upload_state("00112233445566ff") == share.SENT
+
+
+def test_a_log_that_landed_is_not_sent_again(monkeypatch):
+    """The decided game's checkpoint, then Post: one upload, not two against
+    the endpoint's hourly cap."""
+    [ask] = _upload(monkeypatch)
+    hostio.reply(ask["req"], "ok", "{}")
+    assert _upload(monkeypatch) == []
+    assert len(_upload(monkeypatch, turns=6)) == 1   # a longer log still goes
+
+
+def test_a_refused_upload_is_tried_again_after_its_backoff(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(share.time, "time", lambda: clock[0])
+    [ask] = _upload(monkeypatch)
+    hostio.reply(ask["req"], "error", '{"error": "slow down"}')
+    assert share.upload_state("00112233445566ff") == share.RETRYING
+    share.pump()
+    assert [e for e in hostio.drain() if e["t"] == "http"] == []
+    clock[0] += share.BACKOFF_S[0]
+    share.pump()
+    [again] = [e for e in hostio.drain() if e["t"] == "http"]
+    assert again["body"] == ask["body"]
+    hostio.reply(again["req"], "ok", "{}")
+    assert share.upload_state("00112233445566ff") == share.SENT
+
+
+def test_a_dropped_connection_is_retried_and_a_bad_row_is_not(monkeypatch):
+    [ask] = _upload(monkeypatch, match="00000000000000aa")
+    hostio.reply(ask["req"], "error", "")
+    assert share.upload_state("00000000000000aa") == share.RETRYING
+    [ask] = _upload(monkeypatch, match="00000000000000bb")
+    hostio.reply(ask["req"], "error", '{"error": "bad log"}')
+    assert share.upload_state("00000000000000bb") == share.FAILED
+    assert share.take_given_up() == ["00000000000000bb"]
+    assert share.take_given_up() == []
+
+
+def test_an_upload_is_given_up_only_after_days(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(share.time, "time", lambda: clock[0])
+    [ask] = _upload(monkeypatch)
+    clock[0] += share.GIVE_UP_S - 1
+    hostio.reply(ask["req"], "error", '{"error": "slow down"}')
+    assert share.upload_state("00112233445566ff") == share.RETRYING
+    clock[0] += 3600
+    share.pump()
+    [again] = [e for e in hostio.drain() if e["t"] == "http"]
+    hostio.reply(again["req"], "error", '{"error": "slow down"}')
+    assert share.upload_state("00112233445566ff") == share.FAILED
+    share.take_given_up()
+
+
+def test_the_outbox_outlives_a_reload(monkeypatch):
+    """A refused upload is kept in the page's storage, and a fresh worker (a
+    reload, the game opened again) sends it once its try is due."""
+    clock = [1000.0]
+    monkeypatch.setattr(share.time, "time", lambda: clock[0])
+    _upload(monkeypatch)                         # in flight when the tab closed
+    stored = {k: hostio.store_get(k) for k in (WEB_LOG_OUTBOX_KEY, WEB_LOG_SENT_KEY)}
+    hostio.reset()
+    hostio.boot(PAGE, stored)
+    share.pump()
+    assert [e for e in hostio.drain() if e["t"] == "http"] == []   # its try may still land
+    clock[0] += share.LEASE_S
+    share.pump()
+    assert len([e for e in hostio.drain() if e["t"] == "http"]) == 1
+
+
+def test_checkpoints_queued_behind_a_refusal_send_as_one(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(share.time, "time", lambda: clock[0])
+    [ask] = _upload(monkeypatch, turns=25)
+    hostio.reply(ask["req"], "error", '{"error": "slow down"}')
+    [longer] = _upload(monkeypatch, turns=50)    # the next checkpoint replaces it
+    assert '"turns": 50' in longer["body"]
+    hostio.reply(longer["req"], "error", '{"error": "slow down"}')
+    clock[0] += share.BACKOFF_S[0]
+    share.pump()
+    [only] = [e for e in hostio.drain() if e["t"] == "http"]
+    assert '"turns": 50' in only["body"]
 
 
 def test_nothing_unknown_is_ever_emitted():

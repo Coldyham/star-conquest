@@ -44,15 +44,35 @@ def test_week_start_is_the_monday_in_utc():
     assert campaign.week_start(sunday_late + dt.timedelta(minutes=1)) == dt.date(2026, 10, 5)
 
 
+def test_next_weeks_map_is_made_from_sunday():
+    saturday_late = dt.datetime(2026, 10, 3, 23, 59, tzinfo=dt.UTC)
+    assert campaign.weeks_to_make(saturday_late) == [START]
+    next_week = dt.date(2026, 10, 5)
+    sunday = saturday_late + dt.timedelta(minutes=1)
+    assert campaign.weeks_to_make(sunday) == [START, next_week]
+    assert campaign.weeks_to_make(sunday + dt.timedelta(hours=23, minutes=59)) == [START, next_week]
+    assert campaign.weeks_to_make(dt.datetime(2026, 10, 5, 0, 17, tzinfo=dt.UTC)) == [next_week]
+
+
 def test_the_map_scales_with_last_weeks_players():
-    assert campaign.field_count(0) == campaign.FIELD_MIN
-    assert campaign.field_count(5) == 20
-    assert campaign.field_count(100) == campaign.FIELD_MAX
     assert campaign.home_count(0) == campaign.HOMES_MIN
     assert campaign.home_count(6) == 8
+    assert campaign.home_count(100) == campaign.HOMES_MAX
+    assert campaign.field_count(0) == 12
+    assert campaign.field_count(5) == 21
+    assert campaign.field_count(100) == 36
     graph = _graph(active=5)
     kinds = [n["kind"] for n in graph["nodes"]]
-    assert kinds.count("field") == 20 and kinds.count("home") == 7
+    assert kinds.count("field") == 21 and kinds.count("home") == 7
+
+
+def test_the_week_carries_its_allowance_of_moves_scaled_to_the_field():
+    assert campaign.moves_per_day(12) == 4
+    assert campaign.moves_per_day(21) == 7
+    assert campaign.moves_per_day(22) == 8
+    graph = _graph(active=5)
+    assert graph["version"] == 2
+    assert graph["allowance"] == {"per_day": 7}
 
 
 def test_the_graph_is_connected_and_every_home_hangs_off_one_edge_node():
@@ -187,10 +207,12 @@ def test_cut_nodes_finds_the_chokes_of_the_field_alone():
 
 
 def test_the_field_has_fewer_choke_points_than_a_game_board():
-    # A game board's 0.4 averaged 6.3 cut nodes on a 20-node field.
-    total = sum(len(campaign.cut_nodes(20, _graph(active=5, seed=seed)["lanes"]))
+    # On a 21-node field over 200 layouts, a game board's 0.4 averaged 7.9 cut
+    # nodes and the field's 0.6 averaged 4.6.
+    n_field = campaign.field_count(5)
+    total = sum(len(campaign.cut_nodes(n_field, _graph(active=5, seed=seed)["lanes"]))
                 for seed in range(20))
-    assert total / 20 < 4
+    assert total / 20 < 6
 
 
 def test_cut_nodes_hold_the_biggest_maps_and_never_a_mystery():
@@ -262,3 +284,40 @@ def test_names_are_drawn_last_so_they_never_move_a_map(monkeypatch):
 def test_too_few_names_leaves_every_node_unnamed(monkeypatch):
     monkeypatch.setattr(campaign, "CRATERS", _craters(3))
     assert not any("name" in n for n in _graph()["nodes"])
+
+
+def test_size_bands_scale_with_the_field():
+    assert campaign.band_limits(12) == [(2, 4), (2, 6), (2, 5), (1, 4)]
+    assert campaign.band_limits(40) == [(6, 14), (6, 20), (6, 17), (3, 14)]
+    assert [campaign.band_of(n) for n in (5, 9, 10, 19, 20, 29, 30, 40)] == [0, 0, 1, 1, 2, 2, 3, 3]
+
+
+SPREAD = [_game(f"w{n}", 300 + n, nodes=n) for n in (5, 8, 12, 15, 22, 26, 32, 38)]
+
+
+def _field_bands(graph: dict) -> list[int]:
+    counts = [0] * len(campaign.SIZE_BANDS)
+    for node in graph["nodes"]:
+        if node["kind"] == "field":
+            counts[campaign.band_of(node["systems"])] += 1
+    return counts
+
+
+def test_the_field_keeps_within_its_size_bands():
+    for active in (3, 10):
+        limits = campaign.band_limits(campaign.field_count(active))
+        for seed in range(12):
+            graph = _graph(active=active, seed=seed, games=SPREAD)
+            mystery = [0] * len(campaign.SIZE_BANDS)
+            for node in graph["nodes"]:
+                if node["mystery"]:
+                    mystery[campaign.band_of(node["systems"])] += 1
+            for band, (count, (lo, hi)) in enumerate(zip(_field_bands(graph), limits)):
+                assert lo <= count <= max(hi, mystery[band]), (active, seed, band, count)
+
+
+def test_a_band_the_pool_lacks_owes_nothing_and_the_week_still_fills():
+    small = [_game(f"t{n}", 400 + n, nodes=n) for n in (5, 7, 8)]
+    for seed in range(5):
+        graph = _graph(seed=seed, games=small)
+        assert sum(_field_bands(graph)) == campaign.field_count(3)

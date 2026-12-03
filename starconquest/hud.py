@@ -712,6 +712,27 @@ def share_label(ui: Ui) -> tuple[str, str]:
     return ("Copy daily result" if ui.daily_day else "Challenge a friend"), "C"
 
 
+# How this game's replay upload stands (`share.upload_state`, kept on
+# `Ui.upload` by the session), as the game-over veil says it under its buttons.
+# Keyed by the state's own string so this module needs nothing from `share`.
+UPLOAD_LINES = {
+    "sending": "Sending the replay…",
+    "sent": "Replay uploaded.",
+    "retrying": ("Replay not uploaded yet: the leaderboard is busy. It keeps trying while "
+                 "the game is open, and again next time you open it. Until it arrives, a "
+                 "score posted from this game counts for 24 hours only."),
+    "failed": ("The replay couldn't be uploaded, so a score posted from this game can't "
+               "be checked and counts for 24 hours only."),
+}
+# Said on the menu when an upload is given up while the player was elsewhere.
+UPLOAD_GAVE_UP_MSG = "A game's replay couldn't be uploaded, so its posted score can't be checked"
+
+
+def upload_line(ui: Ui) -> str:
+    """The game-over veil's line on this game's replay upload, or ``""``."""
+    return UPLOAD_LINES.get(ui.upload, "")
+
+
 def route_lines(state: GameState, ui: Ui) -> list[tuple]:
     """What route mode is holding, and what confirming it would do: counts rather
     than a list of hops, since the map shows every hop and the numbers are what

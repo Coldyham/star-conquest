@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { fillFor, frame, nodeClasses, PAD } from "../js/campaignmap.mjs";
+import { dotSpots, fillFor, frame, nodeClasses, PAD } from "../js/campaignmap.mjs";
 
 test("a node is its holder's colour, or the unclaimed grey", () => {
   assert.equal(fillFor(200), "hsl(200 70% 58%)");
@@ -20,4 +20,17 @@ test("kind, holder and marks become classes", () => {
 
 test("the view box frames every node, padded", () => {
   assert.deepEqual(frame([{ x: 100, y: 50 }, { x: 300, y: 10 }]), [100 - PAD, 10 - PAD, 200 + 2 * PAD, 40 + 2 * PAD]);
+});
+
+test("passage dots sit in an arc centred over the node, clear of it and inside the frame", () => {
+  const node = { x: 0, y: 0, r: 28 };
+  assert.deepEqual(dotSpots(node, 0), []);
+  const [one] = dotSpots(node, 1);
+  assert.ok(Math.abs(one.x) < 1e-9 && one.y < -node.r);           // straight above
+  const three = dotSpots(node, 3);
+  assert.ok(Math.abs(three[0].x + three[2].x) < 1e-9);              // symmetric
+  for (const { x, y } of dotSpots(node, 6)) {
+    assert.ok(Math.hypot(x, y) - 6 > node.r + 6);                   // outside the ring
+    assert.ok(Math.hypot(x, y) + 6 <= PAD + 1e-9);                  // the biggest node's dots still framed
+  }
 });
