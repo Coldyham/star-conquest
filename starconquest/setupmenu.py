@@ -151,9 +151,12 @@ class Menu:
     slow_action: str | None = None
     slow_ack: tuple[str, ...] | None = None
     slow_title: str = ""
-    # The slow-setup modal's "let the bots take their time" tick, and whether
-    # the setup Start last let through plays with it (`unless_slow`); the
-    # session lifts the bots' guards for that game's turns (`ai.PATIENT_SCALE`).
+    # The slow-setup modal's "let the bots take their time" tick, offered only
+    # when a bot warned (`slow_bots`; a campaign confirm alone has no bots to
+    # wait for), and whether the setup Start last let through plays with it
+    # (`unless_slow`); the session lifts the bots' guards for that game's turns
+    # (`ai.PATIENT_SCALE`).
+    slow_bots: bool = False
     slow_patient: bool = False
     patient: bool = False
     lane_key: tuple | None = None
@@ -732,6 +735,7 @@ def unless_slow(ms, settings: Settings, action: str, people: set[int] | None = N
     the slow-setup modal holding ``action`` for "Play anyway" to re-issue. A
     warning already played through is not asked again for the same setup."""
     lines = setup_warnings(settings, people)
+    bots = bool(lines)
     title = ""
     if asked is not None:
         title, campaign_lines = asked
@@ -742,7 +746,7 @@ def unless_slow(ms, settings: Settings, action: str, people: set[int] | None = N
     if tuple(lines) == ms.slow_ack:
         return action               # played through before: as it was answered
     ms.confirm_slow, ms.slow_lines, ms.slow_action = True, lines, action
-    ms.slow_patient = False
+    ms.slow_bots, ms.slow_patient = bots, False
     ms.slow_title = title
     return None
 
@@ -754,7 +758,7 @@ def answer_slow(ms, play: bool) -> str | None:
     if not play:
         return None
     ms.slow_ack = tuple(ms.slow_lines)
-    ms.patient = ms.slow_patient
+    ms.patient = ms.slow_bots and ms.slow_patient
     return action
 
 
@@ -967,7 +971,8 @@ def modal(ms, settings: Settings, touch: bool) -> dict | None:
         go, stay = slow_labels(touch)
         return {"kind": "slow", "title": ms.slow_title or "This setup may play slowly",
                 "lines": [{"text": line, "color": warn if i == 0 else dim} for i, line in enumerate(ms.slow_lines)],
-                "check": {"key": "slow_patient", "label": PATIENT_LABEL, "on": ms.slow_patient},
+                "check": ({"key": "slow_patient", "label": PATIENT_LABEL, "on": ms.slow_patient}
+                          if ms.slow_bots else None),
                 "go": {"key": "slow_go", "label": go}, "stay": {"key": "slow_back", "label": stay}}
     if ms.confirm_clear_map:
         go, stay = clear_map_labels(touch)

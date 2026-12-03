@@ -241,3 +241,18 @@ def test_a_slow_setup_can_let_the_bots_take_their_time(menu, monkeypatch):
         "the same warning played through keeps its answer"
     monkeypatch.setattr(setupmenu, "setup_warnings", lambda s, people=None: [])
     assert setupmenu.start(menu, settings, "start", say) == "start" and not menu.patient
+
+
+def test_a_campaign_confirm_alone_offers_no_patience(menu, monkeypatch):
+    settings = Settings()
+    _said, say = _say()
+    monkeypatch.setattr(setupmenu, "setup_warnings", lambda s, people=None: [])
+    asked = ("Campaign: Conon", ["A win here won't be a campaign move."])
+    assert setupmenu.start(menu, settings, "start", say, asked=asked) is None
+    assert setupmenu.modal(menu, settings, touch=False)["check"] is None
+    menu.slow_patient = True
+    assert setupmenu.answer_slow(menu, True) == "start" and not menu.patient
+    monkeypatch.setattr(setupmenu, "setup_warnings", lambda s, people=None: ["Seat 2 is slow."])
+    assert setupmenu.start(menu, settings, "start", say, asked=asked) is None
+    assert setupmenu.modal(menu, settings, touch=False)["check"] is not None, \
+        "a bot's warning beside the campaign's still offers the tick"
