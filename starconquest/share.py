@@ -1,9 +1,10 @@
 """Move a match's replay between the game and the leaderboard.
 
 The one platform bridge that talks to a network (with ``webstore``), written
-in the same defensive style: every call is guarded, nothing here is load-bearing, and a
-failure is silent by design — a player who has just won must not be shown a
-network error about a side-effect they did not ask for.
+in the same defensive style: every call is guarded and nothing here is
+load-bearing. A failure never interrupts play or raises; an upload that will
+not land is said once, quietly, under the game-over veil's buttons, since a
+posted score whose replay never arrives stops counting.
 
 Why upload a log at all: a score in a challenge link is unsigned and
 unverifiable, so the board has to take it on trust. A *log* is not — it is the
@@ -37,13 +38,25 @@ tracking identifier by any other name and buys nothing this needs.
 
 Two backends, because the browser has no sockets and a tool has no ``fetch``:
 
-* In the browser, the worker asks the page for one ``fetch`` (``hostio``) and
-  never looks at the promise — the upload lands or doesn't.
-* Off it, ``urllib`` on a daemon thread, for the same reason: a POST must never
-  hold up the caller for as long as the network feels like it.
+* In the browser, an upload goes into an outbox kept in the page's storage
+  (``WEB_LOG_OUTBOX_KEY``) and the worker asks the page for one ``fetch``
+  (``hostio``) per due entry. **An upload is tried until it lands**: the board's
+  endpoint caps each caller's uploads an hour, and a refused one used to be lost
+  without a word, leaving its posted score ``missing``. A refusal worth retrying
+  (the cap, a dropped connection, the store down) is tried again on a widening
+  backoff (``pump``, run on the page's clock), after a reload too, for up to
+  ``GIVE_UP_S``; a row the endpoint rejects as malformed is not. One match keeps
+  one entry, its longest log, so checkpoints that pile up while the board is
+  busy send once, and a log that already landed (the decided game's checkpoint,
+  then *Post*) is not sent again (``WEB_LOG_SENT_KEY``). How it went is told on
+  the game-over veil (``upload_state``) and, for an upload given up while the
+  player was elsewhere, on the menu (``take_given_up``).
+* Off it, ``urllib`` on a daemon thread, fire and forget: a POST must never
+  hold up the caller for as long as the network feels like it, and nothing off
+  the web is a player's game any more.
 
-So ``post_log`` returns whether the attempt was *started*, not whether it
-arrived — the same contract ``webstore.open_url`` documents.
+So ``post_log`` returns whether the upload was *taken*, not whether it arrived
+— the same contract ``webstore.open_url`` documents.
 
 **Fetching is the one thing here that does read a response**, because a viewer
 has nothing to show without it: ``fetch_log`` starts a download and hands back a
@@ -57,12 +70,15 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 
 from . import hostio, pbp, webstore
 from .paths import (
     LEADERBOARD_LOG_PATH,
     LEADERBOARD_POST_MODULE_PATH,
     LEADERBOARD_REPLAY_PATH,
+    WEB_LOG_OUTBOX_KEY,
+    WEB_LOG_SENT_KEY,
     is_web,
 )
 from .replay import _MATCH_ID_RE, GameLog
@@ -167,11 +183,12 @@ def row_for(log: GameLog, game_key: str) -> dict:
 
 
 def post_log(log: GameLog, game_key: str) -> bool:
-    """Upload ``log``. True means the attempt was started, not that it arrived.
+    """Upload ``log``. True means the upload was taken, not that it arrived:
+    in the browser it is tried until it lands (``pump``), and how that went is
+    ``upload_state``'s to tell.
 
     Never raises: an unconfigured endpoint, a missing browser API, a refused
-    connection and a rejected row all read the same way to the caller, because
-    there is nothing useful for it to do about any of them.
+    connection and a rejected row all read the same way to the caller.
     """
     if not configured() or not worth_sending(log):
         return False
@@ -184,9 +201,161 @@ def post_log(log: GameLog, game_key: str) -> bool:
     # is nothing to authenticate as from here.
     headers = {"Content-Type": "application/json"}
     if hostio.in_worker():
-        hostio.emit("fire", url=log_url(), body=body)
+        _enqueue(log.match_id, log.turn_count, body)
         return True
     return _post_desktop(body, headers)
+
+
+# --------------------------------------------------------------------------- #
+# The browser's outbox: an upload is tried until it lands
+# --------------------------------------------------------------------------- #
+# Seconds before each retry, by how many tries have failed; the last repeats.
+# The endpoint's cap is per hour (`log.mjs`'s MAX_PER_WINDOW), so a retry every
+# half hour at worst reaches it as soon as it frees, without spending the
+# window that is filling it.
+BACKOFF_S = (30, 120, 300, 600, 1200, 1800)
+# How long an upload is tried before it is given up. A posted score waits for
+# its log as long as it takes (the verifier retries a `missing` one every run),
+# so this is days, not the score's 24 hours: a log that lands late still verifies.
+GIVE_UP_S = 3 * 24 * 3600
+# How long one try is taken to be in flight. Stored, so a reload mid-try
+# (whose answer never comes back) tries again once it has passed.
+LEASE_S = 90
+# Entries kept, oldest dropped first: a log is 5-14 KiB, and page storage is
+# a few MiB shared with everything else.
+OUTBOX_MAX = 12
+SENT_MAX = 40
+# The endpoint's refusals that are worth trying again (`log.mjs`): its hourly
+# cap, its store refusing, and its keys not set. An answer that is not its JSON
+# (a dropped connection, a gateway's error page) is retried too; any other is
+# a row it will never take.
+_RETRY = frozenset({"slow down", "store refused", "not configured"})
+
+SENT, SENDING, RETRYING, FAILED = "sent", "sending", "retrying", "failed"
+
+# Matches given up since the menu last asked (`take_given_up`).
+_given_up: list[str] = []
+
+
+def _load(key: str) -> dict:
+    try:
+        data = json.loads(webstore.get(key) or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save(key: str, data: dict, keep: int) -> None:
+    # Insertion order is age: drop the oldest past `keep`.
+    while len(data) > keep:
+        data.pop(next(iter(data)))
+    webstore.set(key, json.dumps(data, separators=(",", ":")))
+
+
+def _sent_turns(match_id: str) -> int:
+    got = _load(WEB_LOG_SENT_KEY).get(match_id)
+    return got[0] if isinstance(got, list) and got and got[1] == SENT else 0
+
+
+def _enqueue(match_id: str, turns: int, body: str) -> None:
+    """Take an upload, unless this log (or a longer one) landed or is queued."""
+    if _sent_turns(match_id) >= turns:
+        return
+    box = _load(WEB_LOG_OUTBOX_KEY)
+    entry = box.get(match_id)
+    if isinstance(entry, dict) and entry.get("turns", 0) >= turns:
+        return
+    now = time.time()
+    box.pop(match_id, None)   # re-added last: it is the newest
+    box[match_id] = {"turns": turns, "body": body, "tries": 0, "next": 0, "lease": 0,
+                     "since": entry["since"] if isinstance(entry, dict) and "since" in entry else now}
+    _save(WEB_LOG_OUTBOX_KEY, box, OUTBOX_MAX)
+    pump(now)
+
+
+def pump(now: float | None = None) -> None:
+    """Send every upload that is due and not in flight. Cheap when none is:
+    called on the page's clock, and harmless off the web."""
+    if not hostio.in_worker():
+        return
+    box = _load(WEB_LOG_OUTBOX_KEY)
+    now = time.time() if now is None else now
+    due = [(m, e) for m, e in box.items()
+           if isinstance(e, dict) and e.get("next", 0) <= now and e.get("lease", 0) <= now]
+    if not due or not configured():
+        return
+    for match_id, entry in due:
+        entry["lease"] = now + LEASE_S
+    _save(WEB_LOG_OUTBOX_KEY, box, OUTBOX_MAX)
+    for match_id, entry in due:
+        turns = int(entry.get("turns", 0))
+        hostio.request(log_url(), str(entry.get("body", "")), False,
+                       lambda state, body, m=match_id, t=turns: _landed(m, t, state, body))
+
+
+def _retryable(state: str, body: str) -> bool:
+    if state == "refused":   # the endpoint's origin check: this page may not send
+        return False
+    try:
+        answer = json.loads(body)
+    except ValueError:
+        return True
+    return not isinstance(answer, dict) or answer.get("error") in _RETRY
+
+
+def _landed(match_id: str, turns: int, state: str, body: str, now: float | None = None) -> None:
+    """One try's answer: record a landing, or schedule the next try, or give up."""
+    now = time.time() if now is None else now
+    box = _load(WEB_LOG_OUTBOX_KEY)
+    entry = box.get(match_id)
+    sent = _load(WEB_LOG_SENT_KEY)
+    if state == "ok":
+        if _sent_turns(match_id) < turns:
+            sent.pop(match_id, None)
+            sent[match_id] = [turns, SENT]
+            _save(WEB_LOG_SENT_KEY, sent, SENT_MAX)
+        if isinstance(entry, dict):
+            if entry.get("turns", 0) <= turns:
+                box.pop(match_id)
+            else:
+                entry["lease"] = 0   # a longer log took its place: that one goes on
+            _save(WEB_LOG_OUTBOX_KEY, box, OUTBOX_MAX)
+        return
+    if not isinstance(entry, dict) or entry.get("turns") != turns:
+        return   # a longer log took its place, on its own schedule
+    tries = int(entry.get("tries", 0)) + 1
+    print(f"replay upload refused ({state}, try {tries}): {body[:120]}")
+    if not _retryable(state, body) or now - float(entry.get("since", now)) >= GIVE_UP_S:
+        box.pop(match_id)
+        _save(WEB_LOG_OUTBOX_KEY, box, OUTBOX_MAX)
+        if _sent_turns(match_id) < turns:
+            sent.pop(match_id, None)
+            sent[match_id] = [turns, FAILED]
+            _save(WEB_LOG_SENT_KEY, sent, SENT_MAX)
+            _given_up.append(match_id)
+        return
+    entry.update(tries=tries, lease=0, next=now + BACKOFF_S[min(tries, len(BACKOFF_S)) - 1])
+    _save(WEB_LOG_OUTBOX_KEY, box, OUTBOX_MAX)
+
+
+def upload_state(match_id: str) -> str:
+    """How this match's replay upload stands: ``SENT``, ``SENDING`` (a first
+    try out), ``RETRYING`` (refused, to be tried again), ``FAILED`` (given up),
+    or ``""`` when it was never sent (nothing posted, replays not shared)."""
+    if not match_id or not hostio.in_worker():
+        return ""
+    entry = _load(WEB_LOG_OUTBOX_KEY).get(match_id)
+    if isinstance(entry, dict):
+        return RETRYING if entry.get("tries", 0) else SENDING
+    got = _load(WEB_LOG_SENT_KEY).get(match_id)
+    return got[1] if isinstance(got, list) and len(got) == 2 and got[1] in (SENT, FAILED) else ""
+
+
+def take_given_up() -> list[str]:
+    """The matches whose uploads were given up since the last ask, once each."""
+    out = list(_given_up)
+    _given_up.clear()
+    return out
 
 
 def _post_desktop(body: str, headers: dict[str, str]) -> bool:

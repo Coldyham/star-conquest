@@ -86,7 +86,7 @@ that added these tools.
 - `pbpclient.PbpClient`: the play-by-post machine. `step()` returns an
   `Outcome` for the frontend to apply.
 - `hostio`: the worker host. It keeps the page's address and a storage mirror,
-  queues effects (`http`, `fire`, `bridge`, `store.set`, `clipboard`,
+  queues effects (`http`, `bridge`, `store.set`, `clipboard`,
   `navigate`, `fragment`), and takes replies.
 - `serial`: JSON shapes for the map, the board, fog, events and films. Board
   fleets keep `state.fleets` order.
@@ -311,7 +311,9 @@ part (`main`'s ``pending_*`` polls).
   opens it in history at turn 0, as someone else's game; one that is missing,
   unreadable or recorded under older rules says so on the menu.
 - **Share replays** needed nothing new: the checkpoint upload in
-  `app.resolve_turn` already goes out as a ``fire`` effect.
+  `app.resolve_turn` goes into `share`'s outbox like *Post*'s, sent as an
+  ``http`` effect whose answer is read (see "Checked scores" in
+  [`leaderboard.md`](leaderboard.md), "Uploads are tried until they land").
 
 **Differences kept on purpose:** a board page opens in this tab (the
 ``navigate`` effect, as pygame's web build does), so the back button returns

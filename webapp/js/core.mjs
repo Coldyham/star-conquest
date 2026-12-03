@@ -62,10 +62,6 @@ export class Core {
         case "clipboard": navigator.clipboard.writeText(e.text).catch(() => {}); break;
         case "navigate": location.assign(e.url); break;
         case "fragment": history.replaceState(null, "", `#${e.token}`); break;
-        case "fire":
-          fetch(e.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: e.body })
-            .catch(() => {});
-          break;
         case "download": download(e); break;
         case "close": window.close(); break;
         case "http": this.http(e); break;

@@ -1399,6 +1399,14 @@ class Session:
                 self._note(land_note(got, body))
                 menu_landed = True
         self.menu_waits = still
+        # Replay uploads: retry what is due, say on the veil how this game's
+        # stands, and on the menu any given up while the player was elsewhere.
+        share.pump()
+        if share.take_given_up():
+            self._say(hud.UPLOAD_GAVE_UP_MSG, False)
+            menu_landed = True
+        if self.ui is not None and self.log is not None:
+            self.ui.upload = share.upload_state(self.log.match_id)
         if self.ui is not None and self.state is not None and self.settings is not None:
             app.campaign_tick(self.ui, self.settings, self.campaign)
         else:

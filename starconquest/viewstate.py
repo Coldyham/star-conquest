@@ -448,6 +448,9 @@ class Ui:
     post_name_due: bool = False
     post_state: str = ""
     posted_key: str = ""
+    # How this game's replay upload stands (`share.upload_state`), refreshed by
+    # the session as answers land; the veil says it (`hud.upload_line`).
+    upload: str = ""
     # The footer's overflow: a strip too narrow for every button folds the least
     # essential behind one "more" button (and a compact screen always folds the
     # exits), and opening it lists them above it.

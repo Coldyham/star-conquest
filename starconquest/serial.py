@@ -309,6 +309,7 @@ def over(state: GameState, ui: Ui) -> dict:
         "share": list(hud.share_label(ui)) if share else None,
         "board": list(hud.board_label(ui)) if share and paths.LEADERBOARD_ORIGIN else None,
         "notes": ui.share_msg if share else "",
+        "upload": hud.upload_line(ui),
     }
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from starconquest import hostio
+from starconquest import hostio, hud, paths, share
 from starconquest.session import API_VERSION, Session
 
 PAGE = {"origin": "http://127.0.0.1:8000", "hostname": "127.0.0.1", "pathname": "/next/", "hash": ""}
@@ -574,13 +574,22 @@ def test_a_win_is_shared_as_a_challenge_link(session):
 def test_the_entry_form_opens_on_the_result_and_its_log_goes_up(session):
     _won(session)
     reply = _call(session, "game.action", name="leaderboard")
-    [fire] = _effects(reply, "fire")
-    from starconquest import paths
-    assert fire["url"].endswith(paths.LEADERBOARD_LOG_PATH)
-    assert json.loads(fire["body"])["match_id"] == session.log.match_id
+    [upload] = [e for e in _effects(reply, "http") if e["url"].endswith(paths.LEADERBOARD_LOG_PATH)]
+    assert json.loads(upload["body"])["match_id"] == session.log.match_id
     [nav] = _effects(reply, "navigate")
     assert "#" in nav["url"]
     assert reply["result"]["view"]["over"]["notes"].startswith("Leaderboard opened")
+    # The upload's answer is read, and the veil says how it went.
+    pushed = _menu(session, "net.reply", req=upload["req"], state="error", body='{"error": "slow down"}')
+    assert pushed["pushed"]["view"]["over"]["upload"] == hud.UPLOAD_LINES[share.RETRYING]
+
+
+def test_a_landed_upload_is_said_on_the_veil(session):
+    _won(session)
+    reply = _call(session, "game.action", name="leaderboard")
+    [upload] = [e for e in _effects(reply, "http") if e["url"].endswith(paths.LEADERBOARD_LOG_PATH)]
+    pushed = _menu(session, "net.reply", req=upload["req"], state="ok", body="{}")
+    assert pushed["pushed"]["view"]["over"]["upload"] == hud.UPLOAD_LINES[share.SENT]
 
 
 def test_a_quick_post_lands_its_summary_and_then_views_the_map(session):
