@@ -260,6 +260,11 @@ scores in time order, done by the page, as crowns are derived. See
 [`campaign.md`](campaign.md), "Crowns, the weekly campaign and
 embargoes".
 
+A week is made the day before it starts (from Sunday 00:00 UTC), as a daily
+is, so an hourly schedule that skips a few runs still has it stored by Monday.
+Its read policy hides it until its Monday, as `dailies`' does a day: seen a day
+early, its fresh seeds could be played over before they count.
+
 `campaign_games` matches a node to its game by seed and jsonb equality, which is
 equal by value, never through `sc_config_key`, whose digest of the text tells
 the worker's `0.0` from a browser's `0` and so misses nearly every node.

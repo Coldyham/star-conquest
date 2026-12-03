@@ -402,9 +402,10 @@ create index if not exists bot_scores_match_idx
 
 -- ---------------------------------------------------------------------------
 -- campaigns: the weekly meta-map (campaign.html, js/campaign.mjs). One row per
--- week, written once by tools/campaign.py; tools/admin.py delete-campaign
--- removes one so the worker makes it again. Public read; the worker's secret key
--- is the only writer.
+-- week, written once by tools/campaign.py, normally the day before the week
+-- starts; tools/admin.py delete-campaign removes one so the worker makes it
+-- again. Public read once the week has started; the worker's secret key is the
+-- only writer.
 --
 -- graph = {nodes: [{id, kind: 'home'|'field', x, y, systems, mystery,
 -- settings}], lanes: [[a, b], ...]}. A node's `settings` has the pruned shape of
@@ -1121,6 +1122,7 @@ drop policy if exists "bot_scores public read" on public.bot_scores;
 drop policy if exists "game_logs public insert" on public.game_logs;   -- superseded by the function
 drop policy if exists "score_checks public read" on public.score_checks;
 drop policy if exists "campaigns public read" on public.campaigns;
+drop policy if exists "campaigns public read from its monday" on public.campaigns;
 drop policy if exists "dailies public read up to today" on public.dailies;
 drop policy if exists "playstyle_readings public read" on public.playstyle_readings;
 
@@ -1145,7 +1147,9 @@ create policy "config_tags public insert" on public.config_tags for insert
 -- Read-only: written by the workers under the secret key, which bypasses RLS.
 create policy "bot_scores public read" on public.bot_scores for select using (true);
 create policy "score_checks public read" on public.score_checks for select using (true);
-create policy "campaigns public read" on public.campaigns for select using (true);
+-- A week is made a day ahead: hidden until it starts (Monday 00:00 UTC).
+create policy "campaigns public read from its monday" on public.campaigns
+  for select using (week_start <= (now() at time zone 'UTC')::date);
 -- A day is made a day ahead: hidden until it starts (UTC).
 create policy "dailies public read up to today" on public.dailies
   for select using (day <= (now() at time zone 'UTC')::date);
