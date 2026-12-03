@@ -53,6 +53,13 @@ WEB_BESTS_KEY = "sc_bests"
 # for every map that has ever existed and travel in every shared link.
 WEB_SHARE_GAMES_KEY = "sc_share_games"
 
+# Storage keys for replay uploads (`share.post_log`): the ones not yet landed,
+# each with its next try, so an upload the board refused (its rate limit, a
+# dropped connection) is tried again, after a reload too; and how recent uploads
+# ended, which the game-over veil reports and a second send of the same log skips.
+WEB_LOG_OUTBOX_KEY = "sc_log_outbox"
+WEB_LOG_SENT_KEY = "sc_log_sent"
+
 # Storage key for the "animate turns" display preference (`webstore.animate_turns`):
 # on unless the player turns it off, and stored beside the other local preferences
 # for the same reason `sc_share_games` is — it belongs to this installation, not to

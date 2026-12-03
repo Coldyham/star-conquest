@@ -21,7 +21,6 @@ from collections.abc import Callable
 # The effects the page knows how to carry out. Anything else is a bug here.
 EFFECTS = frozenset({
     "http",       # {req, url, body, signed}: fetch, then answer with `reply`
-    "fire",       # {url, body}: a POST nobody waits on (a replay upload)
     "bridge",     # {req, module, fn, args}: call an allow-listed export of a board module
     "store.set",  # {key, value}: localStorage.setItem
     "clipboard",  # {text}

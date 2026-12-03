@@ -255,12 +255,32 @@ a new `Settings` field would move `challenge_key()` for every map that has ever
 existed.
 
 `share.py` is a platform bridge in the `webstore`/`softkeyboard` style — guarded
-everywhere, silent on failure, fire-and-forget on both sides (a `fetch` whose
-promise is never read on the web, a daemon thread off it) so a POST can never
-stall the frame. It keys a row by `GameLog.setup_key()`, which pins the seed
+everywhere, and a POST can never stall the frame. It keys a row by `GameLog.setup_key()`, which pins the seed
 actually played: `main` resolves "roll a fresh seed" at game start and never
 writes it back, so hashing the live `Settings` would file a random-seed game
 under a key describing no particular map.
+
+**Uploads are tried until they land.** Uploads used to be fire-and-forget: a
+`fetch` whose answer was never read. On 30 November 2026, four posted scores
+from two players were left `missing` inside 45 minutes while other uploads
+landed between them. Each came at the end of a burst of quick posts, the
+pattern of `log.mjs`'s per-caller cap (30 an hour, per IP address): with
+*Share replays* on, every decided game uploads and *Post* uploads it again,
+and quick retries of a ten-turn map spend that fast. Nothing said so, and a
+score whose log never arrives stops counting 24 hours after it is posted.
+So in the browser an upload now goes into an outbox in the page's storage
+(`paths.WEB_LOG_OUTBOX_KEY`) and its answer is read. The cap, the store
+refusing and a dropped connection are retried on a widening backoff
+(`share.BACKOFF_S`, up to half an hour; after a reload too) for up to three
+days (`share.GIVE_UP_S`): a log that lands late still verifies, since the
+verifier retries a `missing` score every run. A row the endpoint rejects as
+malformed is given up at once. One match keeps one entry, its longest log, so
+checkpoints that pile up behind a refusal send once. A log that already landed
+is not sent again (`paths.WEB_LOG_SENT_KEY`), so *Post* after the decided
+game's checkpoint costs nothing against the cap. The game-over veil says how
+this game's upload stands (`hud.UPLOAD_LINES`), and an upload given up while
+the player was elsewhere is said on the menu. Off the web it is still a daemon
+thread, fire and forget.
 
 **`game_logs` is the one table the public can neither read nor write.** RLS is on
 and it has no policies and no anon grants at all — every other table here takes a
