@@ -387,6 +387,15 @@ scores carrying a `match_id` had no log.
   first post of its "match" and verifies on its own, so the `match_id` rule
   alone doesn't catch it. Two honest games pass through the same boards only
   if every order in them is the same, so an identical game counts once.
+- **The two "first" checks must stay index lookups.** `game_summary` reads
+  `counted_scores` three times per map (best, ties, contenders), and the home
+  page's filters and sorts make it do so for every map. On 2026-12-03 (357
+  maps, 1,011 scores) neither check could use an index: the `match_id` one
+  rescanned every score and the digest one rebuilt every earlier score's
+  check, per score. That was 2.6 s of the default page's 2.9 s, past the
+  public role's 3 s statement timeout. Each subquery now restates its outer
+  `<> ''` on the inner row, which lets the partial indexes
+  (`scores_match_id_idx`, `score_checks_digest_idx`) serve it.
 
 ## The grant trap
 
