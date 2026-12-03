@@ -161,6 +161,11 @@
     ],
     [
      "menu",
+     "slow_bots",
+     true
+    ],
+    [
+     "menu",
      "slow_lines",
      [
       "Seat 2 (knower, Search) thinks for up to a second a turn."
