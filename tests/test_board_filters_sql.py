@@ -110,3 +110,17 @@ def test_difficulty_is_the_share_of_bots_that_lost(board):
     rows = _psql("select coalesce(avg_difficulty::text, 'null') from config_summary"
                  " order by avg_difficulty", board)
     assert rows.splitlines() == ["0.500", "null", "null"]
+
+
+def test_can_improve_finds_a_players_maps_someone_else_leads(board):
+    """best_user_id is the record's holder. "Can improve" (listing.mjs) keeps a
+    map the player has posted on whose record is someone else's or that a bot
+    leads: for alice, `duel` (bob's 25) and `pair` (her record, tied by a bot);
+    for bob, `pair`, where his mismatched 20 leaves alice's 30 the record."""
+    assert _column(board, "best_user_id") == {
+        "duel": "2", "fog": "1", "pair": "1", "scout": "1", "solo": "1"}
+    for user, maps in ((1, "duel\npair"), (2, "pair")):
+        rows = _psql("select game_key from game_summary g"
+                     f" where exists (select 1 from scores s where s.game_key = g.game_key and s.user_id = {user})"
+                     f" and (best_user_id <> {user} or bot_leads) order by game_key", board)
+        assert rows == maps, user

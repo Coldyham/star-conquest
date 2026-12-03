@@ -18,7 +18,7 @@ test("the default view is the plain index, and round-trips to itself", () => {
 
 test("every filter round-trips through the URL", () => {
   const qs = "bot=marshal&group=config&q=blitz&sort=maps&dir=asc&players=3&mode=symmetric&fog=on" +
-    "&contested=1&botlead=1&unplayed=1&campaign=1";
+    "&contested=1&botlead=1&unplayed=1&campaign=1&improve=1";
   assert.equal(urlFor(parse(qs)), `index.html?${qs}`);
 });
 
@@ -68,6 +68,25 @@ test("unplayed excludes the player's maps by key, capped, and is inert with none
   assert.equal(list.length, MAX_EXCLUDED);
   assert.equal(list[0], '"k0"');
   assert.ok(!listQuery(parse("unplayed=1")).query.includes("game_key="));
+});
+
+test("can improve keeps the player's maps whose record isn't theirs or a bot leads", () => {
+  const { query } = listQuery(parse("improve=1&q=blitz"), { me: 7 });
+  assert.match(query, /^game_summary\?select=[^&]*,scores!inner\(\)&score_count=gt\.0/);
+  assert.ok(query.includes("&scores.user_id=eq.7&or=(best_user_id.neq.7,bot_leads.is.true)"));
+  // The search's own or=(…) rides alongside; PostgREST ANDs the two.
+  assert.equal(query.match(/&or=/g).length, 2);
+  assert.equal(isFiltered(parse("improve=1")), true);
+});
+
+test("can improve matches nothing without a player, and leaves the grouped view alone", () => {
+  for (const me of [null, undefined, "7", 1.5]) {
+    const { query } = listQuery(parse("improve=1"), { me });
+    assert.ok(query.includes("&game_key=is.null"), String(me));
+    assert.ok(!query.includes("scores"), String(me));
+  }
+  const grouped = listQuery(parse("group=config&improve=1"), { me: 7 }).query;
+  for (const absent of ["scores", "best_user_id", "game_key"]) assert.ok(!grouped.includes(absent), absent);
 });
 
 test("every order ends on the view's own key, so paging never repeats a row", () => {

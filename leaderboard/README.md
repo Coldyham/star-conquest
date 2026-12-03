@@ -39,9 +39,11 @@ a seed; sort by recent activity, scores, players, systems, best turns or when th
 was added (maps, and the average of each map's best turns, grouped), either way round
 (`?dir=`, left out of the link when it's the sort's own direction); filter by player count, map mode and fog, and — per map only — to
 **contested** maps (two or more players with a counted score, exactly the maps a
-crown is held on), maps a **bot** is **unbeaten** on (leading or tied), this week's **campaign** nodes, and maps **unplayed by me** (the remembered
-name's own maps, excluded by key). `game_summary`'s `contenders`, `bot_leads` and
-`fog` columns exist for these, since PostgREST can filter on a column but not on a
+crown is held on), maps a **bot** is **unbeaten** on (leading or tied), this week's **campaign** nodes, maps **unplayed by me** (the remembered
+name's own maps, excluded by key), and maps I **can improve** (ones the remembered
+name has a score on where another player holds the record or a bot leads; an empty
+`scores!inner()` embed filtered to their `users.id`). `game_summary`'s `contenders`,
+`bot_leads`, `best_user_id` and `fog` columns exist for these, since PostgREST can filter on a column but not on a
 comparison between two; `tests/test_board_filters_sql.py` checks them. Fog is never
 hidden inside "N tweaks": an unnamed setup's label leads with it ("Fog · 3 tweaks"),
 and a named one carries a **Fog** badge. With a remembered name, a card also shows

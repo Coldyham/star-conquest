@@ -185,6 +185,8 @@ function controls(filters) {
     if (myName()) {
       toggles.push(toggle("unplayed", "Unplayed by me", filters.unplayed,
         `Maps ${myName()} has no score on yet`));
+      toggles.push(toggle("improve", "Can improve", filters.improve,
+        `Maps ${myName()} has a score on where another player holds the record, or a bot leads`));
     }
     form.append(el("div", { class: "toggles" }, toggles));
   }
@@ -243,6 +245,18 @@ async function myMaps() {
       `&users.name_key=${eq(name.toLowerCase())}&order=submitted_at.desc&limit=2000`,
   ).catch(() => []);
   return new Set(rows.map((r) => r.game_key));
+}
+
+/**
+ * This browser's player's users.id, for "Can improve", or null with no
+ * remembered name or no such player yet (whose filter then matches nothing).
+ * Not quiet: a failed lookup would otherwise read as "no maps match".
+ */
+async function myUserId() {
+  const name = myName();
+  if (!name) return null;
+  const rows = await select(`users?select=id&name_key=${eq(name.toLowerCase())}`);
+  return rows.length ? rows[0].id : null;
 }
 
 /**
@@ -569,9 +583,12 @@ async function load() {
     // Your own maps and the week's campaign nodes are only on the critical
     // path when they shape the query.
     const marks = campaignMarks();
-    const played = filters.unplayed ? await myMaps() : new Set();
+    const [played, me] = await Promise.all([
+      filters.unplayed ? myMaps() : new Set(),
+      filters.improve ? myUserId() : null,
+    ]);
     const nodes = filters.campaign ? [...(await marks).keys()] : [];
-    const list = listQuery(filters, { played: [...played], nodes });
+    const list = listQuery(filters, { played: [...played], nodes, me });
     const { kind } = list;
     const [{ rows: fetched, more, total }, campaigns] = await Promise.all([
       selectPage(list.query, { size: PAGE_SIZE, count: true }), marks,

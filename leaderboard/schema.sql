@@ -775,13 +775,16 @@ select
   -- player_count: distinct players behind score_count, counted or not
   -- (daily-page.mjs: "of 4 scores posted by 3 players").
   (select count(distinct s.user_id) from public.scores s
-    where s.game_key = g.game_key)::integer as player_count
+    where s.game_key = g.game_key)::integer as player_count,
+  -- best_user_id: who holds the record, for "Can improve" (listing.mjs): a map
+  -- the viewer has posted on where this isn't them, or a bot leads.
+  best.user_id as best_user_id
 from public.games g
 join public.game_embargoes e on e.game_key = g.game_key
 left join lateral (
   -- The best counted score: one that doesn't count for a crown isn't the record
   -- either. Null when a map has scores but none counts.
-  select s.turns, s.lost, s.hand, s.by_name, s.user_name
+  select s.turns, s.lost, s.hand, s.by_name, s.user_name, s.user_id
   from public.counted_scores s
   where s.game_key = g.game_key
   order by s.turns asc, s.lost asc, s.submitted_at asc

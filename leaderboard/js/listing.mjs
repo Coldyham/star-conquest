@@ -117,6 +117,7 @@ export function filtersFromParams(params) {
     botlead: params.get("botlead") === "1",
     unplayed: params.get("unplayed") === "1",
     campaign: params.get("campaign") === "1",
+    improve: params.get("improve") === "1",
   };
   const sort = params.get("sort");
   const known = SORTS[viewKind(filters)].some((s) => s.value === sort);
@@ -145,6 +146,7 @@ export function urlFor(filters) {
   if (filters.botlead) params.set("botlead", "1");
   if (filters.unplayed) params.set("unplayed", "1");
   if (filters.campaign) params.set("campaign", "1");
+  if (filters.improve) params.set("improve", "1");
   const qs = params.toString();
   return qs ? `index.html?${qs}` : "index.html";
 }
@@ -152,7 +154,8 @@ export function urlFor(filters) {
 /** True when anything narrows the list (a sort, its direction or the grouping does not). */
 export function isFiltered(filters) {
   return Boolean(filters.config || filters.bot || filters.q || filters.players || filters.mode ||
-    filters.fog || filters.contested || filters.botlead || filters.unplayed || filters.campaign);
+    filters.fog || filters.contested || filters.botlead || filters.unplayed || filters.campaign ||
+    filters.improve);
 }
 
 /**
@@ -195,16 +198,19 @@ function notIn(keys) {
  * newest first — only read when `filters.unplayed` is set. `nodes` is this
  * week's campaign maps' game_keys (a handful), read when `filters.campaign`
  * is; a week with none on the board matches nothing rather than everything.
- * The per-map-only filters (contested, bot leads, unplayed, campaign) are
- * dropped on the grouped view: a config has no single record to be contested
- * or led, and is never itself a campaign node.
+ * `me` is this browser's player's users.id, read when `filters.improve` is;
+ * without one, "Can improve" matches nothing.
+ * The per-map-only filters (contested, bot leads, unplayed, campaign, can
+ * improve) are dropped on the grouped view: a config has no single record to
+ * be contested or led, and is never itself a campaign node.
  */
-export function listQuery(filters, { played = [], nodes = [] } = {}) {
+export function listQuery(filters, { played = [], nodes = [], me = null } = {}) {
   const kind = viewKind(filters);
   const sort = sortFor(filters);
+  const improve = kind === "game" && filters.improve && Number.isInteger(me);
   let query = kind === "config"
     ? `config_summary?select=${CONFIG_COLUMNS}`
-    : `game_summary?select=${GAME_COLUMNS}&score_count=gt.0`;
+    : `game_summary?select=${GAME_COLUMNS}${improve ? ",scores!inner()" : ""}&score_count=gt.0`;
   if (kind === "game" && filters.config) query += `&config_key=${eq(filters.config)}`;
   if (filters.bot) query += `&bots=${contains([filters.bot])}`;
   if (filters.players) query += `&players=eq.${filters.players}`;
@@ -215,6 +221,12 @@ export function listQuery(filters, { played = [], nodes = [] } = {}) {
     if (filters.botlead) query += "&bot_leads=is.true";
     if (filters.unplayed && played.length) query += `&game_key=${notIn(played)}`;
     if (filters.campaign) query += nodes.length ? `&game_key=in.(${quoted(nodes)})` : "&game_key=is.null";
+    // Can improve: a map `me` has a score on (the empty `scores!inner()` embed
+    // above, filtered to them) whose record is someone else's, or that a bot
+    // leads, a tie included as bot_leads counts one. A tie with a player who
+    // got there first is theirs: only a strictly better score takes it.
+    if (improve) query += `&scores.user_id=eq.${me}&or=(best_user_id.neq.${me},bot_leads.is.true)`;
+    else if (filters.improve) query += "&game_key=is.null";
   }
   query += searchClause(filters.q, kind);
   query += `&order=${orderFor(sort, filters.dir || sort.dir, kind === "config" ? "config_key" : "game_key")}`;
