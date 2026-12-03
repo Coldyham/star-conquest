@@ -798,7 +798,8 @@ names and the dice. A node's circle is sized, and labelled, by its systems.
   for anyone who loses the field.
 - **Field nodes** fall to a win posted while you hold a neighbour; somebody
   else's only to a strictly better score (a tie defends). Bettering your own
-  score on a node raises the bar for attackers.
+  score on a node fortifies it (an attacker must beat the new score), and is listed among the
+  week's moves and in the replay.
 - **A tie gives passage.** A win that exactly matches the holder (turns and
   lost), posted with access, leaves the node theirs but lets you move on from
   it as if you held it; the map marks it with a dot in your colour, and the

@@ -49,11 +49,11 @@ from starconquest.settings import (
 from tools.bot_replay import MISSING_CREDENTIALS, ApiError, Supabase, credentials
 from tools.craters import CRATERS
 
-GRAPH_VERSION = 1
-FIELD_PER_PLAYER = 4          # field nodes per player active last week...
-FIELD_MIN, FIELD_MAX = 12, 40 # ...within these bounds (40 keeps mapgen's standard box)
-HOMES_MIN = 4                 # homes: last week's players + HOMES_SPARE, at least this
+GRAPH_VERSION = 2              # 2: the week carries its allowance of moves
+HOMES_MIN, HOMES_MAX = 4, 12  # homes: last week's players + HOMES_SPARE, within these
 HOMES_SPARE = 2
+FIELD_PER_HOME = 3            # field nodes per home: 12 to 36
+FIELD_PER_MOVE = 3            # a day adds a move per this many field nodes, rounded up
 MYSTERY_MIN, MYSTERY_MAX = 1, 2
 SYMMETRIC_SHARE = 0.2         # a config whose symmetric plays are under this share
 SYMMETRIC_CHANCE = 0.25       # ...of its random ones may appear symmetric instead
@@ -84,12 +84,19 @@ def week_start(now: dt.datetime) -> dt.date:
     return day - dt.timedelta(days=day.weekday())
 
 
-def field_count(active: int) -> int:
-    return max(FIELD_MIN, min(FIELD_MAX, FIELD_PER_PLAYER * active))
-
-
 def home_count(active: int) -> int:
-    return max(HOMES_MIN, active + HOMES_SPARE)
+    return max(HOMES_MIN, min(HOMES_MAX, active + HOMES_SPARE))
+
+
+def field_count(active: int) -> int:
+    return FIELD_PER_HOME * home_count(active)
+
+
+def moves_per_day(n_field: int) -> int:
+    """How many moves each day of the week adds to a player's allowance: the
+    whole field is in reach by Wednesday, the rest of the week left for
+    retakes and defence."""
+    return math.ceil(n_field / FIELD_PER_MOVE)
 
 
 def band_of(systems: int) -> int:
@@ -365,7 +372,7 @@ def build_campaign(start: dt.date, games: list[dict], active: int,
     lanes += [[edge, n_field + i] for i, (edge, _p) in enumerate(homes)]
     name_nodes(nodes, rng)
     return {"version": GRAPH_VERSION, "week_start": start.isoformat(), "nodes": nodes,
-            "lanes": lanes}
+            "lanes": lanes, "allowance": {"per_day": moves_per_day(n_field)}}
 
 
 def name_nodes(nodes: list[dict], rng: random.Random, craters=None) -> None:
@@ -417,7 +424,8 @@ def main(argv: list[str] | None = None) -> int:
     graph = build_campaign(start, games, active, random.Random())
     fields = sum(1 for n in graph["nodes"] if n["kind"] == "field")
     print(f"campaign {start}: {active} active last week -> {fields} field nodes, "
-          f"{len(graph['nodes']) - fields} homes, {len(graph['lanes'])} lanes")
+          f"{len(graph['nodes']) - fields} homes, {len(graph['lanes'])} lanes, "
+          f"{graph['allowance']['per_day']} moves a day")
     if args.dry_run:
         print(json.dumps(graph, indent=1)[:4000])
         print("dry run — nothing written")
