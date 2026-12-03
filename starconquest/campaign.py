@@ -233,7 +233,7 @@ _NOT_A_MOVE = {
 # What a win would have done, had there been a move left for it.
 _WOULD_HAVE = {
     "spent": "A win here won't be a campaign move.",
-    "own": "Bettering your score here won't raise the bar.",
+    "own": "A better score here won't fortify it.",
     "passage": "A better score here won't take it.",
 }
 
@@ -439,7 +439,7 @@ def _says(n: Near) -> str:
     if n.why == "own":
         if n.beat is not None:
             turns, lost = n.beat
-            return f"yours at {turns}t / {lost} lost, bettering it raises the bar"
+            return f"yours at {turns}t / {lost} lost, a better score fortifies it"
         return "yours"
     return _BLOCKED.get(n.why, "not a move for you now")
 

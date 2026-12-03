@@ -18,7 +18,7 @@
 //   without access gets none (`startedWithAccess`). An
 //   unheld node falls to any such win; a held one only to a strictly better
 //   result (fewer turns, then fewer lost), so a tie defends. The holder
-//   bettering their own score raises the bar.
+//   bettering their own score fortifies the node.
 // - A tie gives *passage*: a win that exactly matches the holder's turns and
 //   lost, posted with access, leaves the node theirs but lets the matcher move
 //   on from it as if they held it. A tie is always possible where a better
@@ -116,8 +116,8 @@ function inOrder(scores) {
  * @returns {holders: Map<nodeId, {key, name, turns, lost, since}>,
  *           passage: Map<nodeId, Map<playerKey, {key, name, since}>> (a tie with the holder),
  *           homes: Map<playerKey, nodeId>, captures: [{nodeId, taker, from, turns, lost, at}],
- *           moves: captures, ties and raised bars in order, a tie being
- *             {..., from: the holder, tie: true}, a raised bar {..., raise: true},
+ *           moves: captures, ties and fortifications in order, a tie being
+ *             {..., from: the holder, tie: true}, a fortification {..., fortify: true},
  *           lostAt: Map<"key|nodeId", ms>, spent: Map<playerKey, moves spent>,
  *           standings: [{key, name, fields, home}]}
  *
@@ -201,12 +201,12 @@ export function fold(graph, scores, { onMove = null } = {}) {
     }
 
     if (held && held.key === key) {
-      // Bettering your own result is the only way to raise the bar attackers
-      // face, and it spends a move: with none left it is an ordinary score.
+      // Bettering your own result fortifies the node, the only way to raise
+      // the score attackers must beat, and it spends a move: with none left it is an ordinary score.
       if (compareScores(score, held) < 0 && spend(key, at)) {
         holders.set(nodeId, { ...entry, since: held.since });
         repass(nodeId, at);
-        moves.push({ nodeId, taker: score.user_name, from: null, turns: score.turns, lost: score.lost, at, raise: true });
+        moves.push({ nodeId, taker: score.user_name, from: null, turns: score.turns, lost: score.lost, at, fortify: true });
         onMove?.(moves.at(-1), holders, passage);
       }
       continue;
@@ -354,7 +354,7 @@ export function weekBest(graph, scores) {
 /**
  * The week move by move, for the page's replay: one frame per move (a capture,
  * a tie that gave passage: `move.tie`, or a holder bettering their own score:
- * `move.raise`), each `{move, holders, passage}` as the map stood just after
+ * `move.fortify`), each `{move, holders, passage}` as the map stood just after
  * that move. Derived from the same fold, so the replay can never disagree with
  * the map, and nothing about it is stored.
  */
@@ -406,7 +406,7 @@ export function fieldCounts(graph, frames, keys = []) {
  * `left` is how many moves you have left (null on a week without an
  * allowance), and `nextAt` when the next day's arrive (null on the last day).
  * `graceUntil` is when a "grace" claim lapses; `beat` is the score to beat on
- * a held field node, your own included, since bettering it raises the bar.
+ * a held field node, your own included, since bettering it fortifies the node.
  *
  * Which game is asking decides the grace. `start` is the stamp of a game
  * already under way (its attemptStatus answer at Start); `starting` asks for a
@@ -454,7 +454,7 @@ export function attemptStatus(graph, state, nodeId, name, now = Date.now(), { st
 const NOT_A_MOVE = {
   "no-name": "Post a score once and this page will know which nodes are yours to attempt.",
   "own-home": "Your home. Homes can't be taken, so it's yours for the week.",
-  own: "Yours. Bettering your score here raises the bar.",
+  own: "Yours. A better score here fortifies it.",
   "home-taken": "Claimed — homes can't be taken.",
   "has-home": "You already have a home this week.",
   "not-adjacent": "Not next to anything you hold yet.",
@@ -509,8 +509,8 @@ export function attemptLines(status, { now = Date.now(), clock = timeOfDay } = {
   if (status.why === "spent") return [{ tone: "cannot", text: brokeText("a win here won't take it", status, now) }];
   if (status.why === "own" && counted) {
     return [status.left
-      ? { tone: "can", text: `Yours. Bettering your score here raises the bar, using one of your ${movesLeft(status.left)}.` }
-      : { tone: "can", text: `Yours. ${brokeText("bettering your score here won't raise the bar", status, now)}` }];
+      ? { tone: "can", text: `Yours. A better score here fortifies it, using one of your ${movesLeft(status.left)}.` }
+      : { tone: "can", text: `Yours. ${brokeText("a better score here won't fortify it", status, now)}` }];
   }
   if (status.can) {
     const beat = status.beat ? ` Beat ${status.beat.turns} turns · ${status.beat.lost} lost to take it.` : "";

@@ -239,7 +239,7 @@ held over time. Both are worked out from the same `fold`, never stored:
 - **One frame per move** (`campaign.weekHistory`): `fold`'s `onMove` hook
   snapshots `holders` after each move. `fold` replaces a holder's entry
   rather than editing it, so a shallow copy of the map is the whole snapshot.
-  A holder bettering their own score is a move with a frame (`raise`), since
+  A holder bettering their own score is a move with a frame (`fortify`), since
   it spends one from the allowance, so the replay shows every move a player
   spent and what they have left is easy to count (2026-12-02). The last frame
   is the live map, so the replay can't disagree with it.
@@ -282,7 +282,7 @@ losing that access.
   in progress when the neighbour went, not a long campaign of play from
   memory.
 - **The node itself counts too.** Holding the node is access just as holding
-  a neighbour is. So a holder replaying their own node to raise the bar, who
+  a neighbour is. So a holder replaying their own node to fortify it, who
   loses it mid-game and has no neighbour left, can still take it back inside
   the grace.
 - **Only for a game started with access.** The grace runs from the loss, but
@@ -452,7 +452,7 @@ to have posted first.
   what `compareScores` calls a tie.
 - **The tie needs access**, as a move does: a player with no way to the node
   gets nothing from matching it.
-- **Raising the bar ends it.** When the holder betters their score, or someone
+- **Fortifying ends it.** When the holder betters their score, or someone
   takes the node with a better one, every passage that no longer ties goes,
   stamped in `lostAt` at that moment, so the grace covers a game already under
   way through it exactly as it covers a lost neighbour. Match the new bar to
@@ -506,8 +506,8 @@ deals once it ships (weeks already stored have no rate).** A brake on the Monday
 sweep that is a count, not a clock, and needs no notification: each UTC day of
 the week adds moves to a player's allowance, unused moves carry forward within
 the week, and a win posted with nothing left is not a move. Taking a node and
-raising the bar on your own both spend one, so a player chooses between
-expanding and fortifying. Like everything else in the
+fortifying your own both spend one, so a player chooses between
+expanding and defending. Like everything else in the
 campaign it is derived in `fold`, never stored. The constraint it is built
 around: **a player must always be able to take the whole board in a week**,
 and **nobody should play a game that can't gain them anything without being
@@ -565,9 +565,9 @@ and holding matters, and the whole board (12 of 28 a week) stays easily in
 reach.
 
 Recounted 2026-12-02 through today's `fold` (uncapped, field captures and
-raised bars as spends, the 30 Nov week to the end of Tuesday), which counts a
+fortifications as spends, the 30 Nov week to the end of Tuesday), which counts a
 few moves differently from the first count above: 184 spends with defence
-free, 211 with it charged (27 raised bars). Refused, banked and first-order:
+free, 211 with it charged (27 fortifications). Refused, banked and first-order:
 
 | Rate (banked) | Defence free | Defence spends one |
 |---|---|---|
@@ -593,7 +593,7 @@ playtests, or if more players spend more of the week trading nodes back.
   one), whoever held it before. **Nothing else does**: not a home claim (it is how you join), a
   loss, a win that doesn't beat the best, or a tie.
 - **A defence with nothing left is an ordinary score.** It stands on the
-  leaderboard but doesn't move the bar, exactly as a win posted with nothing
+  leaderboard but doesn't fortify the node, exactly as a win posted with nothing
   left takes nothing.
 - **A move that counts only through the grace spends nothing.** The grace
   exists for a game already under way when its access went. That game can't
@@ -633,8 +633,8 @@ page, the map page and the game word it once:
 - **The node panel and game.html's note** (`attemptLines`): "You can make
   this move (2 moves left)." With none left: "You've used this week's moves
   so far, so a win here won't take it until 00:00 UTC (in 5 h 12 min)." A
-  node you hold: "Yours. Bettering your score here raises the bar, using one
-  of your 2 moves left.", and with none left, that it won't until then. A
+  node you hold: "Yours. A better score here fortifies it, using one of
+  your 2 moves left.", and with none left, that it won't until then. A
   home claim carries no count, since it spends nothing.
 - **The game's Start confirm** (`campaign.confirm`) asks when a win would be a
   move but for the allowance (`campaign.broke`: `spent`, `own` or `passage`
@@ -910,7 +910,7 @@ neighbours race for a node, so no new rule is needed.
 
 The campaign page would show every fleet in flight, with its source, target
 and ETA. A holder's answer is the one the rules already give: better your own
-score on the node to raise the bar an attacker must clear.
+score on the node to fortify it, so an attacker must beat the new score.
 
 It warns of a *claim window*, not of play. An attacker can play the node's map
 whenever they like, before launching or during the flight, and post when the

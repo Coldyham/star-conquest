@@ -242,8 +242,8 @@ function drawFeed() {
       el("a", { href: userHref([move.taker]), text: move.taker }),
       move.tie
         ? [" matched ", el("a", { href: userHref([move.from]), text: move.from }), ` on ${refOf(move.nodeId)}, passage through it`]
-        : move.raise
-          ? ` raised the bar on ${refOf(move.nodeId)}`
+        : move.fortify
+          ? ` fortified ${refOf(move.nodeId)}`
           : move.from
           ? [` took ${refOf(move.nodeId)} from `, el("a", { href: userHref([move.from]), text: move.from })]
           : ` claimed ${refOf(move.nodeId)}`,
@@ -333,9 +333,9 @@ function drawStatus() {
   const ends = `${purse ? `${allowanceText(purse, nowMs)} ` : ""}Ends in ${days ? `${days}d ` : ""}${hours}h.`;
   if (offersNew() && shown < week_.campaigns.length) {
     statusLine.textContent = `${ends} Every home here is taken: win any home to start ` +
-      `${campaignName(week_.campaigns.length)}, a fresh map with its own winner.`;
+      `${campaignName(week_.campaigns.length)}, a parallel campaign with its own winner.`;
   } else if (offersNew()) {
-    statusLine.textContent = `${ends} A fresh campaign on the same map: win any home to start it.`;
+    statusLine.textContent = `${ends} A fresh campaign on this week's graph: win any home to start it.`;
   } else {
     statusLine.textContent = `${ends} Dashed cyan rings are nodes you can attempt.`;
   }
@@ -350,7 +350,7 @@ const momentLabel = (ms) => new Date(ms).toLocaleString(undefined,
 const moveText = (move) => {
   const score = `(${move.turns} turns · ${move.lost} lost)`;
   if (move.tie) return `${move.taker} matched ${move.from} on ${refOf(move.nodeId)} ${score}: passage through it`;
-  if (move.raise) return `${move.taker} raised the bar on ${refOf(move.nodeId)} ${score}`;
+  if (move.fortify) return `${move.taker} fortified ${refOf(move.nodeId)} ${score}`;
   return move.from
     ? `${move.taker} took ${refOf(move.nodeId)} from ${move.from} ${score}`
     : `${move.taker} claimed ${refOf(move.nodeId)} ${score}`;

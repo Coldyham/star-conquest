@@ -473,7 +473,7 @@ def test_start_is_confirmed_when_a_win_would_spend_a_move_there_isnt():
                      "(in 5 h 12 min).",
                      "It still posts as an ordinary score."]
     _, lines = confirmed(status(why="own", can=False, left=0, nextAt=MIDNIGHT), t)
-    assert lines[0] == "Bettering your score here won't raise the bar."
+    assert lines[0] == "A better score here won't fortify it."
     _, lines = confirmed(status(why="passage", can=False, left=0, nextAt=MIDNIGHT), t)
     assert lines[0] == "A better score here won't take it."
     _, lines = confirmed(status(why="spent", can=False, left=0), t)
