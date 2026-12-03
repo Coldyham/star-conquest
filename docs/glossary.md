@@ -104,6 +104,9 @@ card already has a **map link** on it.
 | Player sees | Means | Code / tables |
 | --- | --- | --- |
 | **campaign** | the weekly contest map of **nodes** (each node is a map) | `campaign.py`, `campaign_games` |
+| **Campaign 1**, **Campaign 2** | parallel campaigns on one week's map, each with its own players and winner; the next opens once every home is taken | `foldWeek`, `seatings`, `?campaign=` (1-based; index 0 in code) |
+| **fortify** (campaign) | better your own score on a node you hold, so an attacker must beat the new one; spends a move, shown as "fortified" in the week's moves | `move.fortify` in `fold`'s `moves` |
+| **the week's best** | who had the best score on the most of the week's maps, whatever campaign | `weekBest` |
 | **node** (campaign only) | one map on the campaign's graph: a **home** you claim, or a **field** node | `graph["nodes"]`, `kind` |
 | a node's **name** | the lunar crater it is named after ("Mädler"); older weeks say "Node 7" | `graph["nodes"][i]["name"]`, `lore`; `nodeTitle`, `campaign_games.node_name` |
 | **the daily** | one day's pair: the **daily map** ("Daily map", the Map tab, "Monday's map") and the **daily puzzle** (a small duel) | `daily.py` `BOARD`/`PUZZLE` (kind `"board"`/`"puzzle"`, link `#daily`/`#puzzle`); `dailies` |

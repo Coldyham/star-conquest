@@ -798,7 +798,8 @@ names and the dice. A node's circle is sized, and labelled, by its systems.
   for anyone who loses the field.
 - **Field nodes** fall to a win posted while you hold a neighbour; somebody
   else's only to a strictly better score (a tie defends). Bettering your own
-  score on a node raises the bar for attackers.
+  score on a node fortifies it (an attacker must beat the new score), and is listed among the
+  week's moves and in the replay.
 - **A tie gives passage.** A win that exactly matches the holder (turns and
   lost), posted with access, leaves the node theirs but lets you move on from
   it as if you held it; the map marks it with a dot in your colour, and the
@@ -822,7 +823,8 @@ names and the dice. A node's circle is sized, and labelled, by its systems.
 - The week runs its full length; most field nodes held at the close wins.
 
 Only the map is stored (`campaigns`, written once per week by
-`tools/campaign.py` on the hourly job, with the secret key as its only writer).
+`tools/campaign.py` on the hourly job, the Sunday before the week starts and
+readable from its Monday, with the secret key as its only writer).
 The standing is a replay of the week's scores in posting order
 (`campaign_scores` → `js/campaign.mjs`'s `fold`), so a deleted or re-checked
 score changes it on the next page load. `campaign_games` is the node-to-map

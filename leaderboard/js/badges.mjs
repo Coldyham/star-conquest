@@ -13,7 +13,7 @@
 // reads and the drawing are badges-card.mjs.
 
 import { BOT_LEGACY } from "./bot-stops.mjs";
-import { fold, keyOf } from "./campaign.mjs";
+import { foldWeek, keyOf } from "./campaign.mjs";
 import { weekAfter, weekParam, weekStart } from "./crowns.mjs";
 import { addDays, bestOnTheDay, dayParam, weekdayOf } from "./daily.mjs";
 import { stageSetup } from "./gauntlet-build.mjs";
@@ -120,15 +120,17 @@ export function stealWeeksTopped(steals, name, now = new Date()) {
  * `{homes, wins}` over campaign weeks, each `{week_start, graph, scores}` as
  * weekQueries reads them. A home is claimed the moment it is won, so it counts
  * in a live week; a week is won only once it has closed with `name` first in
- * fold's standings, holding at least one field node.
+ * their own campaign's standings, holding at least one field node.
  */
 export function campaignRecord(weeks, name, now = new Date()) {
   const me = keyOf(name);
   let homes = 0;
   let wins = 0;
   for (const week of weeks) {
-    const state = fold(week.graph, week.scores);
-    if (state.homes.has(me)) homes += 1;
+    const folded = foldWeek(week.graph, week.scores);
+    if (!folded.seat.has(me)) continue;
+    homes += 1;
+    const state = folded.campaigns[folded.seat.get(me)];
     const closed = weekAfter(new Date(`${week.week_start}T00:00:00Z`)) <= now;
     const top = state.standings[0];
     if (closed && top && top.key === me && top.fields > 0) wins += 1;

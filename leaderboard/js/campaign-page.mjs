@@ -2,8 +2,8 @@ import { configured, eq, select } from "./api.mjs";
 import { GAME_URL } from "./config.mjs";
 import { parseWeek, weekAfter, weekBefore, weekParam, weekStart } from "./crowns.mjs";
 import {
-  attemptLines, attemptStatus, canAttempt, fieldCounts, fold, nodeRadius, nodeRef, nodeTitle, playerHue,
-  weekHistory, weekQueries,
+  allowance, allowanceText, attemptLines, attemptStatus, canAttempt, fieldCounts, fold, foldWeek, keyOf, nodeRadius, nodeRef, nodeTitle,
+  perDay, playerHue, weekHistory, weekQueries,
 } from "./campaign.mjs";
 import { deflate } from "./deflate-browser.mjs";
 import { challengeSummary, clear, el, mapPageLink, relativeTime, showError, userHref } from "./format.mjs";
@@ -15,6 +15,8 @@ import { drawCampaignMap, fillFor as hueFill } from "/play/js/campaignmap.mjs";
 const SVG = "http://www.w3.org/2000/svg";
 
 const weeksNav = document.getElementById("weeks");
+const bestBox = document.getElementById("best");
+const campaignsNav = document.getElementById("campaigns");
 const statusLine = document.getElementById("status");
 const mapBox = document.getElementById("map");
 const detailBox = document.getElementById("detail");
@@ -32,6 +34,12 @@ let current = week.getTime() === thisWeek.getTime();
 const me = myName();
 
 let graph = null;
+// The week (campaign.foldWeek): every campaign on this graph, and the week's
+// best. `shown` is the campaign on screen, `state` its fold; everything below
+// the selector is that campaign's.
+let week_ = null;
+let shown = Number.isInteger(Number(params.get("campaign"))) && Number(params.get("campaign")) > 0
+  ? Number(params.get("campaign")) - 1 : null;
 let state = null;
 let boards = new Map();   // nodeId -> game_key, for the nodes somebody has posted on
 let ticker = null;
@@ -44,6 +52,26 @@ let frames = [];
 let pos = 0;
 let playing = null;
 const live = () => pos === frames.length;
+/** The campaign `me` plays in, or the one a home win would seat them in. */
+const myCampaign = () => week_.seat.get(keyOf(me)) ?? week_.open;
+const showingMine = () => shown === myCampaign();
+const campaignName = (index) => `Campaign ${index + 1}`;
+/**
+ * Every home is taken and `me` has none: the picker offers the next campaign,
+ * empty, which their home win would open. Only a live week has one.
+ */
+const offersNew = () => current && !week_.seat.has(keyOf(me)) && week_.open === week_.campaigns.length;
+/** The campaigns the picker lists: the week's, plus the new one when offered. */
+const pickable = () => week_.campaigns.length + (offersNew() ? 1 : 0);
+// How the campaign works: open on a first visit, folded shut after that.
+const INTRO_KEY = "campaign.introSeen";
+function foldIntro() {
+  try {
+    if (localStorage.getItem(INTRO_KEY)) return;
+    document.getElementById("intro").open = true;
+    localStorage.setItem(INTRO_KEY, "1");
+  } catch { /* storage blocked: it stays shut, one press away */ }
+}
 // The territory chart's x-axis, "time" or "move": a per-viewer preference.
 const AXIS_KEY = "campaign.chartAxis";
 let axis = (() => {
@@ -89,7 +117,7 @@ function drawMap() {
   const nodes = graph.nodes.map((node) => {
     const holder = shown.get(node.id);
     const marks = [];
-    if (current && live() && canAttempt(graph, state, node.id, me, Date.now())) marks.push("open");
+    if (current && live() && showingMine() && canAttempt(graph, state, node.id, me, Date.now())) marks.push("open");
     if (node.id === moved) marks.push("moved");
     if (selected === node.id) marks.push("selected");
     const label = node.mystery ? "?" : String(node.systems);
@@ -114,6 +142,15 @@ function drawMap() {
 /** Why `me` can or can't move on the selected node, and when, in a line or two. */
 function attemptNote(node) {
   if (!current || !live()) return [];
+  if (me && !showingMine()) {
+    const seated = week_.seat.has(keyOf(me));
+    const text = seated
+      ? `You're in ${campaignName(myCampaign())}. A win counts as a move only there.`
+      : myCampaign() < week_.campaigns.length
+        ? `A home win would seat you in ${campaignName(myCampaign())}, not this one.`
+        : `Every home here is taken. A home win would start ${campaignName(myCampaign())}.`;
+    return [el("p", { class: "cannot", text })];
+  }
   const now = Date.now();
   return attemptLines(attemptStatus(graph, state, node.id, me, now), { now })
     .map(({ tone, text }) => el("p", { class: tone, text }));
@@ -205,7 +242,9 @@ function drawFeed() {
       el("a", { href: userHref([move.taker]), text: move.taker }),
       move.tie
         ? [" matched ", el("a", { href: userHref([move.from]), text: move.from }), ` on ${refOf(move.nodeId)}, passage through it`]
-        : move.from
+        : move.fortify
+          ? ` fortified ${refOf(move.nodeId)}`
+          : move.from
           ? [` took ${refOf(move.nodeId)} from `, el("a", { href: userHref([move.from]), text: move.from })]
           : ` claimed ${refOf(move.nodeId)}`,
       `, ${move.turns} turns · ${move.lost} lost `,
@@ -214,13 +253,92 @@ function drawFeed() {
     : el("p", { class: "empty", text: current ? "No moves yet this week." : "Nobody moved that week." }));
 }
 
+/**
+ * The week's best: who had the best score on the most of the week's maps,
+ * whatever campaign they played in. Shown only once the week has more than
+ * one campaign; with one, the standings below say who's winning.
+ */
+function drawBest() {
+  bestBox.hidden = week_.campaigns.length < 2;
+  if (bestBox.hidden) return;
+  const maps = graph.nodes.length;
+  const rows = week_.best.standings;
+  const top = rows.slice(0, 5);
+  const lead = rows[0] ? ` · ${rows[0].name}, best on ${rows[0].nodes} of ${maps}` : "";
+  // Collapsed until asked for, so the map stays near the top; the minute's
+  // redraw keeps it as the viewer left it.
+  const open = bestBox.querySelector("details")?.open ? "" : null;
+  clear(bestBox).append(el("details", { class: "best-fold", open }, [
+    el("summary", {}, [
+      el("h2", { class: "section-title", text: current ? "The week's best so far" : "The week's best" }),
+      el("span", { class: "best-lead", text: lead }),
+    ]),
+    el("p", { class: "dim", text: `The best score on each of the week's ${maps} maps, whatever campaign it was posted in.` }),
+    rows.length
+      ? el("div", { class: "tally" }, top.map((row) => el("div", { class: "tally-row" }, [
+        el("a", { class: "tally-name", href: userHref([row.name]), text: row.name }),
+        el("span", { class: "tally-figs", text: `best on ${row.nodes} of ${maps}` }),
+      ])))
+      : el("p", { class: "empty", text: "Nobody has posted on this week's maps yet." }),
+    ...(rows.length > top.length ? [el("p", { class: "dim", text: `…and ${rows.length - top.length} more.` })] : []),
+  ]));
+}
+
+/**
+ * One button per campaign this week, yours marked, and the new one when
+ * offered; hidden while there is only one to pick.
+ */
+function drawCampaigns() {
+  campaignsNav.hidden = pickable() < 2;
+  if (campaignsNav.hidden) return;
+  const seated = week_.seat.get(keyOf(me));
+  const shownList = offersNew() ? [...week_.campaigns, null] : week_.campaigns;
+  clear(campaignsNav).append(...shownList.map((campaign, index) => {
+    const players = campaign ? campaign.homes.size : 0;
+    const label = campaign
+      ? `${campaignName(index)} · ${players} ${players === 1 ? "player" : "players"}` +
+        (index === seated ? " · yours" : "")
+      : `${campaignName(index)} · new`;
+    const button = el("button", {
+      type: "button", class: `btn${index === shown ? "" : " ghost"}`, "aria-pressed": String(index === shown), text: label,
+    });
+    button.addEventListener("click", () => showCampaign(index));
+    return button;
+  }));
+}
+
+/** Put campaign `index` on screen: its map, replay, standings and moves. */
+function showCampaign(index, { keepPos = false } = {}) {
+  const wasLive = live();
+  shown = Math.max(0, Math.min(index, pickable() - 1));
+  state = week_.campaigns[shown] ?? fold(graph, []);
+  frames = weekHistory(graph, week_.scores[shown] ?? []);
+  stopPlaying();
+  pos = keepPos && !wasLive ? Math.min(pos, frames.length) : frames.length;
+  const url = new URL(location.href);
+  if (pickable() > 1) url.searchParams.set("campaign", String(shown + 1));
+  else url.searchParams.delete("campaign");
+  history.replaceState(null, "", url);
+  redraw();
+}
+
 function drawStatus() {
   if (!current) { statusLine.textContent = "Final standings for that week."; return; }
   const nowMs = Date.now();
   const left = Math.max(0, weekAfter(week).getTime() - nowMs);
   const days = Math.floor(left / 86400000);
   const hours = Math.floor((left % 86400000) / 3600000);
-  statusLine.textContent = `Ends in ${days ? `${days}d ` : ""}${hours}h. Dashed cyan rings are nodes you can attempt.`;
+  // Your moves left, when this week has an allowance and the campaign is yours.
+  const purse = me && showingMine() ? allowance(graph, state, me, nowMs) : null;
+  const ends = `${purse ? `${allowanceText(purse, nowMs)} ` : ""}Ends in ${days ? `${days}d ` : ""}${hours}h.`;
+  if (offersNew() && shown < week_.campaigns.length) {
+    statusLine.textContent = `${ends} Every home here is taken: win any home to start ` +
+      `${campaignName(week_.campaigns.length)}, a parallel campaign with its own winner.`;
+  } else if (offersNew()) {
+    statusLine.textContent = `${ends} A fresh campaign on this week's graph: win any home to start it.`;
+  } else {
+    statusLine.textContent = `${ends} Dashed cyan rings are nodes you can attempt.`;
+  }
 }
 
 const nodeOf = (nodeId) => graph.nodes.find((n) => n.id === nodeId) ?? { id: nodeId };
@@ -232,6 +350,7 @@ const momentLabel = (ms) => new Date(ms).toLocaleString(undefined,
 const moveText = (move) => {
   const score = `(${move.turns} turns · ${move.lost} lost)`;
   if (move.tie) return `${move.taker} matched ${move.from} on ${refOf(move.nodeId)} ${score}: passage through it`;
+  if (move.fortify) return `${move.taker} fortified ${refOf(move.nodeId)} ${score}`;
   return move.from
     ? `${move.taker} took ${refOf(move.nodeId)} from ${move.from} ${score}`
     : `${move.taker} claimed ${refOf(move.nodeId)} ${score}`;
@@ -468,6 +587,8 @@ function drawTerritory() {
 }
 
 function redraw() {
+  drawBest();
+  drawCampaigns();
   drawStatus();
   drawMap();
   drawDetail();
@@ -511,13 +632,14 @@ async function fetchWeek() {
       return;
     }
     graph = rows[0].graph;
-    state = fold(graph, posted);
-    // Stay where the scrubber was; a new move arriving while you watch "now" shows it.
-    const wasLive = live();
-    frames = weekHistory(graph, posted);
-    pos = wasLive ? frames.length : Math.min(pos, frames.length);
+    week_ = foldWeek(graph, posted);
+    document.getElementById("intro-allowance").hidden = perDay(graph) === null;
     boards = new Map(games.map((row) => [row.node_id, row.game_key]));
-    redraw();
+    // Your own campaign first (or the one a home win would seat you in); on a
+    // refresh, stay on the campaign and, unless watching "now", the move shown.
+    const first = shown === null;
+    // Stay where the scrubber was; a new move arriving while you watch "now" shows it.
+    showCampaign(first ? Math.min(myCampaign(), week_.campaigns.length - 1) : shown, { keepPos: !first });
   } catch (err) {
     mapBox.classList.remove("loading");
     showError(mapBox, err.message);
@@ -526,6 +648,7 @@ async function fetchWeek() {
 
 async function load() {
   mountNav();
+  foldIntro();
   drawWeeks();
   if (!configured()) {
     showError(mapBox, "This leaderboard isn't connected to its database yet — see leaderboard/README.md.");
