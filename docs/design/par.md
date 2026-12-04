@@ -620,15 +620,90 @@ that option was at its default.
 The search matches or beats the best human on all nine. The opening and local stages found
 nothing on 10-28, 11-01 or 11-04. None of the new lines has been played on the real game.
 
+## Human lines (2026-12-04)
+
+**Where people beat par.** Of 38 puzzles (10-28 to 12-04), the best posted score beat the
+stored par on 8. Read from `puzzle_pars`, `scores` and
+`game_logs` with the secret key:
+
+| Day | Rival | Stored par (rests on) | Best human | `par_local` from both humans' lines | Launches |
+| --- | --- | --- | --- | --- | --- |
+| 11-08 | actuary | 14/16 (no pass finished) | 10/11 | 10/11 | 6 |
+| 11-17 | heuristic | 11/6 (exact up to K = 3) | 9/12 | 9/12 | 6 (the person's: 10) |
+| 11-21 | marshal | 28/19 (no pass finished) | 21/13 | 21/13 | 6 (18) |
+| 11-22 | actuary | 11/7 (K = 4) | 11/6 | **11/4** | 6 |
+| 11-24 | heuristic | 15/14 (K = 4) | 14/12 | 14/12 | 13 |
+| 11-29 | actuary | 21/15 (no pass finished) | 16/11 | **16/8** | 9 |
+| 11-30 | heuristic | 15/8 (K = 4) | 15/7 | 15/7 | 8 |
+| 12-04 | thinker | 12/9 (K = 3) | 12/6 | **11/7** | 6 |
+
+Five were beaten on turns, three on ships lost alone. The widest gaps (4, 7 and 5 turns) are
+the three pars that rest on no finished pass at all.
+
+**Every human line is a par line.** Each day's best line from both players (17 lines) plays out
+turn for turn with the rival deciding afresh at an unlimited budget (`par_search.step`), so
+every one lies in the search's own model; none relied on a live bot's time budget.
+
+**What the lines are made of.** Of 225 launches, 80 are attacks (on a rival or a neutral) and
+137 send a whole garrison between the player's own systems; 135 send one or two ships, mostly
+new production passed forward. Only 6 fall outside the `strike` model (5 of them partial sends
+between the player's own systems), and **every attack is a size the search already offers.**
+The tricks are there: a send that makes the rival empty its system on the next turn
+(thinker on 12-04, 7 ships at a 6-ship system; marshal on 11-21; actuary on 11-22 and 11-29;
+heuristic on 11-30), but always through a send the search tries. What it misses is a line
+long enough to use them.
+
+**Seeding local search with them.** `par_local --seed-line` with both players' lines (600 s,
+`--horizon 40`) trimmed every line and beat the people on three days (bold above); each found
+line again plays out against the rival deciding afresh. Five of the eight need exactly six
+launches, one more than any pass the worker finished on those days. From the beam's line local
+search never crossed to a line like these (2026-11-05); from a person's it does. The person
+supplies the shape, the search tidies it.
+
+**12-04's turn, by holding back.** The found 11/7 line and both people's 12/6 lines take
+Niandao the same way (7 ships at a 6-7 garrison on turn 3, and thinker empties it on turn 4),
+and send to Libertas and Solitaire together on turn 7. They part on turn 9. The people passed
+Tiansi's production to Magur a ship at a time, so on turn 8 Tiansi had 1 to send; the found
+line let it build and sent 3 at once. With 3 ships on their way to Magur, thinker's 5 at
+Libertas fall back to Solitaire (2 turns) and die landing there on turn 11; with 2 or fewer
+they strike Magur (3 turns), and a game is not won while a rival fleet flies, so it ends on
+turn 12. A reply bought by a whole-garrison send the search already makes; the search could
+not plan the hold-back from nothing, but found it while trimming the people's line.
+
+**A relay as one launch (`par_exhaustive --relays`).** A system may set a forwarding rule to a
+neighbour it owns: its whole garrison goes there now and every turn after, while both ends stay
+the searcher's, and it makes no other move. Setting it costs one launch; its later sends cost
+nothing; rules are never lifted. The orders a rule fires are written into the line, so it
+replays as any line does. On 12-04 it turns a 6-launch 11/7 line into 5 decisions (a Tiansi to
+Magur rule from turn 3 passing on each new ship).
+
+Measured on the six days with a known sooner win (turn-first from the stored par, every launch
+size, one process, an hour each, K up to 6): where a pass finished under the cap (K = 3 on
+11-17, 11-24 and 12-04) rules widen a layer by about a tenth (105k to 116k boards on 11-17, 104k
+to 113k on 12-04) and cost 10 to 15% more time. Past that **every pass in both modes outgrew
+the frontier cap** (200k, `par_exhaustive`'s default; `par_best` uses 1M), so nothing from K = 4
+on is exact, and what each found there is the cap's luck: rules found 12-04's 11/7 at K = 5 and
+plain passes did not; plain found a 9/16 on 11-17 at K = 5 and rules did not. Rerun on 12-04
+at a 1M cap, both modes passed the cap inside K = 4 (turn 6: 2.7M order sets expanded, over a
+million boards kept) before the run was lost. **Not settled:** a rule does shorten lines, but
+on these maps a layer outgrows a million boards by K = 4 with or without them, so the limit is
+boards per layer, which rules widen slightly. It stays an option, off by default, and not in
+`par_best`.
+
+**Stored pars do not change once their day is live** (the author, 2026-12-04). A par is stored
+a day ahead, before anyone plays, and a better line found later from people's games stays a
+reading here; it is never stored over the day's par, so a player's *Par!* or gold calendar day
+is never taken back.
+
 ## Next, if it goes further
 
 - **A stronger bound.** Neutral systems never move and their garrisons only grow, so reaching a
   rival through neutrals means beating each garrison on the way; counting the ships that needs
   against the ships you can have by turn T would close part of the 4-turn gap between the floor
   and the best line. It must use the best-case combat ratio to stay sound.
-- **A relay as one decision.** Most launches in good lines forward a whole garrison; if setting
-  "forward everything from A to B" cost one launch however often it fires, those lines would
-  fit inside K = 5 or 6 and the exact claim would cover them.
+- **A relay as one decision.** Built (`--relays`, "Human lines"); it shortens lines but widens
+  layers, and on the puzzles measured a layer passes a million boards by K = 4 either way. What
+  is wanted first is a pass that fits K = 5 in memory.
 - **Cheaper openings.** Successive halving (0.5 s each, then 2 s for the best third, then the
   wide beam for the best 100): on 10-30, 852 of 2,296 openings never won at all.
 - **Deterministic budgets.** The beam and the opening finishes are limited by time, so a slower
