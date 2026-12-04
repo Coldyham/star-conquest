@@ -276,8 +276,8 @@ Per-seat URLs onto a shared match, played asynchronously. Reasons:
   (`tools/puzzle_par.py` into `puzzle_pars`, no public read; `sc_puzzle_par`
   answers a claimed result only when it matches or beats the par; on the board,
   `sc_my_puzzle_par` answers a signed-in player whose own posted score does).
-  A stored par is only ever improved (`puzzle_par.better`). `docs/design/daily.md`, "The
-  puzzle's par".
+  A stored par is only ever improved (`puzzle_par.better`), and never changed once its
+  day is live. `docs/design/daily.md`, "The puzzle's par".
 - **The game and board are one site** (`/play/`, `/board/`, `/api/`).
   Endpoints are built at call time; `paths.LEADERBOARD_ORIGIN` blank disables
   every leaderboard feature. `tools/pwa/sw.js` never touches `/api/`. The
