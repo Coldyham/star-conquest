@@ -167,6 +167,33 @@ def test_launch_budget_keeps_exactly_the_small_order_sets():
     assert () in _as_sets(pe.order_sets(board, me, "all", 10, limit=0)[0])   # holding is always allowed
 
 
+def test_a_forwarding_rule_costs_one_launch_and_binds_its_source():
+    board, me = _puzzle_board_after(6)   # home (0) and Dust-Ball (4), neighbours, both with ships
+    home, dust = board.systems[0], board.systems[4]
+    assert home.owner_id == dust.owner_id == me and dust.id in home.neighbors
+    plain = _as_sets(pe.order_sets(board, me, "all", 10**9, limit=1)[0])
+    ruled = list(pe.order_sets(board, me, "all", 10**9, limit=1, rules=True)[0])
+    rules = {(o.source_id, o.dest_id, o.ships) for s in ruled for o in s if isinstance(o, pe.Rule)}
+    assert rules == {(0, 4, home.ships), (4, 0, dust.ships)}
+    assert _as_sets(s for s in ruled if not any(isinstance(o, pe.Rule) for o in s)) == plain
+    bound = _as_sets(pe.order_sets(board, me, "all", 10**9, relays=frozenset({(0, 4)}))[0])
+    assert all(src != 0 for s in bound for src, _, _ in s)   # a source under a rule makes no move
+    assert pe.relay_sends(board, me, frozenset({(0, 4)})) == [Order(me, 0, 4, home.ships)]
+
+
+def test_a_rule_in_force_sends_in_every_child_and_stays_in_the_key():
+    board, me = _puzzle_board_after(6)
+    data = json.loads((ROOT / "tools" / "par_inputs" / "2026-11-04_puzzle.json").read_text())
+    cfg = Settings.from_dict(data["settings"])
+    pe.configure(cfg.to_dict(), cfg.seed, me, "coarse", 10**9, False, 0.0, 120, True)
+    board.relays = frozenset({(0, 4)})
+    sent = (0, 4, board.systems[0].ships)
+    children, wins, _, expanded = pe.expand_chunk(([board], 99, 99, 5))
+    assert expanded and children
+    assert all(sent in packed for *_, packed in children) and all(sent in w[3] for w in wins)
+    assert all((0, 4) in child.relays and key[1] == child.relays for key, _, child, _, _ in children)
+
+
 def test_three_launches_reach_ten_turns_on_the_daily_puzzle(tmp_path):
     """The line a person found, reached by counting launches instead of turns (~25 s)."""
     out = tmp_path / "res"
