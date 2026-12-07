@@ -486,7 +486,7 @@ function playFilm(film, view, before) {
 
 const GAME_ACTIONS = new Set(["toggle_play", "toggle_autoplay", "toggle_fast_forward", "toggle_route", "restart", "retry",
   "undo", "hint", "take_hint", "toggle_history", "rewind", "rewind_confirmed", "quit", "quit_confirmed", "share", "leaderboard", "next_stage",
-  "run_retry", "run_list", "campaign_play"]);
+  "run_retry", "run_list", "campaign_play", "download"]);
 
 async function actOn(action) {
   if (action === null || action === undefined) return;

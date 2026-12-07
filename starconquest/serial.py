@@ -284,10 +284,11 @@ def over(state: GameState, ui: Ui) -> dict:
     text, role = hud.headline(state, ui)
     share = ui.can_post(state)
     graph = _run_graph(ui) if ui.run_id and ui.run_note else _fork_graph(state, ui)
-    # A campaign node won and yours: it and its neighbours, a press playing one;
+    # A campaign node, won or lost: it and its neighbours, a press playing one;
     # a stage that is also a node keeps its stage graph, the node a line above it.
-    near = (campaign.graph(ui.campaign_status, ui.campaign_pick)
-            if state.winner == ui.human_id and not ui.run_id else None)
+    won = state.winner == ui.human_id and ui.human_id in state.players
+    result = (state.turn, state.players[ui.human_id].ships_lost) if won else None
+    near = campaign.graph(ui.campaign_status, ui.campaign_pick, result) if not ui.run_id else None
     lines = [list(line) for line in hud.result_lines(state, ui)]
     if near is not None and graph is not None:
         lines.append(["small", campaign.label(ui.campaign_status) or "", "teal"])

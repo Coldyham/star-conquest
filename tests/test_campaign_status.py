@@ -328,11 +328,13 @@ def test_the_answer_carries_the_nodes_neighbourhood():
     assert campaign.parse(answer(), 0.0).around == ()
 
 
-def test_the_win_screen_draws_a_node_only_once_it_is_yours():
+def test_the_end_screen_draws_any_node_the_board_sent_a_neighbourhood_for():
     assert campaign.graph(None) is None
-    assert campaign.graph(mine_around(why="adjacent")) is None   # a win here, not yet posted
-    assert campaign.graph(status()) is None                      # yours, but an older board sent no neighbours
+    assert campaign.graph(status()) is None                      # an older board sent no neighbours
     assert campaign.graph(mine_around(why="own-home")) is not None
+    # A win here not yet posted, or a loss: the map shows all the same.
+    theirs = campaign.graph(held_around(left=None, why="adjacent"))
+    assert theirs is not None and theirs["caption"].startswith("Segers · bo's, beat 16t / 14 lost to take it.")
 
 
 def test_the_map_draws_the_neighbourhood_as_the_board_does():
@@ -348,7 +350,8 @@ def test_the_map_draws_the_neighbourhood_as_the_board_does():
     assert g["nodes"][0]["title"] == "Mädler"
     assert g["nodes"][3]["aria"] == "Home 9, home, 12 systems, held by bo"
     assert g["lanes"] == [["node_3", "node_5"], ["node_3", "node_6"], ["node_9", "node_3"], ["node_5", "node_6"]]
-    assert g["caption"] == "Mädler is yours. Choose any node to see where it stands. Ringed: a win there takes it."
+    assert g["caption"] == ("Mädler · yours, a better score fortifies it. "
+                            "Choose any node to see where it stands. Ringed: a win there takes it.")
     assert campaign.graph(mine_around(why="own-home"))["caption"].startswith("Mädler is your home.")
 
 
@@ -394,7 +397,7 @@ def test_a_tap_picks_any_node_and_a_second_plays_a_playable_one():
     assert play.over_node(ui, 5) == "campaign_play"
     # Your own field node: played again to better its score.
     assert play.over_node(ui, 3) is None and ui.campaign_pick == 3
-    assert caption() == "Mädler · yours — choose it again to play it"
+    assert caption() == "Mädler · yours, a better score fortifies it — choose it again to play it"
     assert play.over_node(ui, 3) == "campaign_play"
     assert play.over_node(ui, 77) is None and ui.campaign_pick == 3    # not drawn
 
@@ -481,3 +484,53 @@ def test_start_is_confirmed_when_a_win_would_spend_a_move_there_isnt():
     # A grace move spends nothing: the board sends no count with it.
     _, lines = confirmed(status(why="grace", graceUntil=NOW + 12 * MIN), t)
     assert lines[0] == "Post a win within 12 min or it won't be a move."
+
+
+def held_around(left, next_at=MIDNIGHT, why="own") -> campaign.Status:
+    """Node 3 held at 16t / 14 lost (yours, or bo's), an open neighbour beside
+    it, and the week's allowance on every node, as the board sends it."""
+    holder = {"name": "ann" if why == "own" else "bo", "turns": 16, "lost": 14, "hue": 40}
+    body = json.loads(answer(why=why, can=why != "own", left=left, nextAt=next_at))
+    nodes = [_near(3, 100, 100, why=why, can=why != "own", name="Segers", holder=holder), _near(5, 200, 110)]
+    for n in nodes:
+        n["status"].update(left=left, nextAt=next_at)
+    body["around"] = {"nodes": nodes, "lanes": [[3, 5]]}
+    parsed = campaign.parse(json.dumps(body), 0.0)
+    assert parsed is not None
+    return parsed
+
+
+def test_the_end_screen_says_the_score_held_and_this_games_against_it():
+    """With no pick, the caption is the node just played: the score it is held
+    at, and this game's win beside it, so nobody has to tap it to compare."""
+    s = held_around(left=2)
+    assert campaign.graph(s, result=(17, 15))["caption"].startswith(
+        "Segers · yours at 16t / 14 lost, a better score fortifies it (2 moves left). "
+        "This game: 17t / 15 lost, short of it.")
+    assert "better than it." in campaign.graph(s, result=(15, 20))["caption"]
+    assert "better than it." in campaign.graph(s, result=(16, 13))["caption"]
+    assert "level with it." in campaign.graph(s, result=(16, 14))["caption"]
+    assert "This game" not in campaign.graph(s)["caption"]          # a loss: nothing to compare
+    theirs = campaign.graph(held_around(left=1, why="adjacent"), result=(15, 3))["caption"]
+    assert theirs.startswith("Segers · bo's, beat 16t / 14 lost to take it (1 move left). "
+                             "This game: 15t / 3 lost, better than it.")
+
+
+def test_the_end_screen_warns_when_no_move_is_left_to_fortify_with():
+    """Out of moves, fortifying is warned of just as taking is (`spent`)."""
+    midnight = campaign.utc_time(MIDNIGHT)
+    s = held_around(left=0)
+    assert s.around[0].left == 0 and s.around[0].next_at == MIDNIGHT
+    assert campaign.graph(s)["caption"].startswith(
+        f"Segers · yours at 16t / 14 lost, but no moves left until {midnight}: "
+        "a better score won't fortify it till then.")
+    assert campaign.graph(s, 3)["caption"].startswith("Segers · yours at 16t / 14 lost, but no moves left")
+    assert "this week" in campaign.graph(held_around(left=0, next_at=None))["caption"]
+    body = json.loads(answer())
+    body["around"] = {"nodes": [_near(3, 0, 0), {**_near(5, 9, 9, why="spent", can=False),
+                                                 "status": {"can": False, "why": "spent", "left": 0}}],
+                      "lanes": [[3, 5]]}
+    spent = campaign.parse(json.dumps(body), 0.0)
+    assert campaign.graph(spent, 5)["caption"] == "Node 5 · no moves left this week"
+    # A week without an allowance says nothing of moves.
+    assert "move" not in campaign.graph(mine_around(), 3)["caption"].replace("move on", "")
