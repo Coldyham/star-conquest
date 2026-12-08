@@ -471,6 +471,35 @@ reach, and a later turn's pick sometimes sends them elsewhere. The bite is check
 one turn ahead; 123 of the person's 343 held baits were bit later than that. It
 needs the rival's `decide`, so it is Council's alone.
 
+## heuristic at reserve 0 as a borrowed candidate (2026-12-08, measured, not shipped)
+
+heuristic with its reserve at 0 (`reserve_floor=0`, `reserve_fraction=0`) beats
+stock heuristic 93.6% head to head ([`gauntlet-gen.md`](gauntlet-gen.md)), and a
+borrowed heuristic otherwise reads Council's own seat's `AiParams` (the stock
+0.25 and 2). Tried at Council beside the stock heuristic and in its place
+(`tools/candidate_bench.py --borrow heuristic --params reserve_floor=0 --params
+reserve_fraction=0 --stop 3 [--instead heuristic]`), against heuristic,
+rusherplus, thinker, evolved and marshal, on random 7, 13 and 18 at 6 ly/turn,
+11 with three seats and 18 with four, seeds 7,400,000 + 40, guards lifted.
+Wins did not move (marshal -0.7 points, z -1.3; evolved +0.5 to +0.7). Turns,
+mean difference over the games both arms won:
+
+| Against | Beside: lean / stock picked (contested) | Beside: turns, z | Instead: lean picked | Instead: turns, z |
+| --- | --- | --- | --- | --- |
+| heuristic | 6.4% / 2.2% | -0.49, -1.2 | 9.5% | -0.17, -0.6 |
+| rusherplus | 4.1% / 3.6% | -0.67, -2.7 | 5.5% | -0.66, -2.5 |
+| thinker | 4.9% / 2.7% | -0.30, -0.9 | 6.3% | -0.01, 0.0 |
+| evolved | 6.5% / 1.9% | -0.11, -0.2 | 9.1% | +1.16, +1.6 |
+| marshal | 5.8% / 3.7% | -3.17, -3.5 | 7.7% | -2.13, -2.1 |
+
+Beside, lean is picked over stock everywhere and stock keeps 2-4%, a distinct
+line but not more so with more fronts (stock's share is highest in the 7-system
+duel, 4.8%, and lowest with four seats, 2.4%). Only marshal's reading is clear,
+and its geometric mean ratio is -1.9%, the long games carrying the mean. Beside
+costs 4-15% a decide (one more line, and `COST_COUNCIL_LINES` with it) for under
+a turn against every other bot; in place of stock it is free and level. Decided
+against (2026-12-08), on one seed block, unconfirmed.
+
 ## What it costs
 
 In the browser (CPython on WebAssembly, about 2× native), median per decide:

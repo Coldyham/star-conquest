@@ -37,6 +37,7 @@ nor rejected are in [`open.md`](open.md); the file index is
 - council.md · The bounce forced (every verified bait played, not left to the rollout): +1.29 turns (z +4.4) over 418 games. Its strict build (only the sent ships counted, the full round trip, fed systems skipped): right when played but in 27 of 800 games. *The bounce.*
 - council.md · actuary at Hunt in Field's place, as the actuary Council borrows: +6.8 (z +3.86), but three to nine times a decide, far past the browser's search guard. Too slow. *actuary at Hunt in Field's place.*
 - council.md · Hunt without its look-ahead in Field's place, as the actuary Council borrows: +2.6 (z +1.49), two cells negative, at no cost; a lean, not adopted (plain Hunt and Field are near-equal). *actuary at Hunt in Field's place.*
+- council.md · heuristic at reserve 0 (floor and fraction 0) as a borrowed candidate: beside the stock heuristic, picked more than it (4-6.5% of contested decisions against 2-4%) and -3.2 turns (z -3.5) against marshal, under a turn against heuristic, rusherplus, thinker and evolved, wins level, at 4-15% more a decide; in its place, level and free (+1.2 turns, z +1.6, against evolved). Too dear beside, negligible instead. One seed block. *heuristic at reserve 0 as a borrowed candidate.*
 
 ## marshal.md
 - marshal.md · Baiting a rival into a relievable system, and the offensive half of "stand aside": needs a model of rivals, which is knower's territory. *What the measurements deleted.*

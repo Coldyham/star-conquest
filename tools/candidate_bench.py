@@ -8,6 +8,8 @@
     uv run python tools/candidate_bench.py --borrow actuary --time --seeds 3   # its cost
     uv run python tools/candidate_bench.py --borrow actuary:3 --instead actuary --stop 3
     uv run python tools/candidate_bench.py --borrow actuary:3 --with LOOKAHEAD=0 --instead actuary --stop 3
+    uv run python tools/candidate_bench.py --borrow heuristic --params reserve_floor=0 \
+        --params reserve_fraction=0 --stop 3 --vs marshal thinker   # beside stock heuristic
 
 knower at ``--stop`` (2 Search, 3 Council) with the bot ``--borrow`` names
 (``name:aux`` borrows a stop of its knob) appended after every other borrowed
@@ -26,13 +28,18 @@ salt, rather than after the rest: ``--borrow actuary:3 --instead actuary --stop
 actuary`` is Council exactly. ``--with CONST=VALUE`` sets a constant of the
 borrowed bot's module for the length of each of its calls for the seat under
 test only (``LOOKAHEAD=0``: Hunt without its look-ahead), so the same bot
-elsewhere in the game plays as it ships.
+elsewhere in the game plays as it ships. ``--params FIELD=VALUE`` does the same
+for an `AiParams` field of the seat the borrowed bot is asked about (the built-in
+heuristic reads them; every candidate otherwise reads the seat under test's
+own), so ``--borrow heuristic --params reserve_floor=0`` may sit beside the stock
+heuristic knower already borrows.
 
 ``--vs knower`` (the default) plays that seat against knower at the same stop.
 Two identical deterministic bots on every seating of a map score exactly the
 fair share, so every point off it is the candidate's. Any other ``--vs`` plays
 two arms on the same seeds and seatings, knower with the candidate and without,
-and reports the difference seed by seed.
+and reports the difference seed by seed, in wins and in turns on the games
+both arms won in the same seating.
 
 Each decide of a seat under test also records which line the search picked, by
 phase (`bot_distance.phase_of`: contested when we hold a system next to a live
@@ -69,7 +76,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import cast
 
@@ -77,6 +84,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from starconquest import ai, engine, replay
+from starconquest.model import AiParams
 from starconquest.settings import Settings, build_state
 from tools.bot_distance import PHASES, phase_of
 from tools.evo_bench import CELLS, Cell, Seat, load
@@ -99,6 +107,7 @@ _under_test: frozenset[int] = frozenset()
 _borrow: tuple[str, float | None] = ("", None)
 _instead: tuple[str, float | None] | None = None   # the entry `_borrow` replaces, if any
 _with: dict[str, float] = {}    # the borrowed module's constants, set around its calls
+_params: dict[str, float] = {}  # the borrowed bot's seat's AiParams, set around its calls
 _deciding: int | None = None    # the seat under test whose search is running
 _rec: dict | None = None        # that search's openings, their labels, its last lines
 _tally: dict = {}               # this game's counts, by phase
@@ -145,8 +154,8 @@ def _patch():
             yield plan
 
     def _external_plan(state, pid, borrowed, salt):
-        if borrowed is _borrow and _with:
-            with _constants(borrowed[0], _with):
+        if borrowed is _borrow and (_with or _params):
+            with _constants(borrowed[0], _with), _seat_params(state, pid, _params):
                 plan = external_plan(state, pid, borrowed, salt)
         else:
             plan = external_plan(state, pid, borrowed, salt)
@@ -184,9 +193,32 @@ def _constants(name: str, values: dict[str, float]):
             setattr(module, k, v)
 
 
+@contextlib.contextmanager
+def _seat_params(state, pid: int, values: dict[str, float]):
+    """``values`` set on ``pid``'s `AiParams` in ``state``, put back after. The
+    borrowed bot is asked on a clone, which copies them (`knower._clone`)."""
+    if not values:
+        yield
+        return
+    player = state.players[pid]
+    held = player.ai_params
+    player.ai_params = replace(held, **{k: type(getattr(held, k))(v) for k, v in values.items()})
+    try:
+        yield
+    finally:
+        player.ai_params = held
+
+
+def _tweaks(params: dict[str, float]) -> str:
+    return ",".join(f"{k}={v:g}" for k, v in sorted(params.items()))
+
+
 def _label(borrowed) -> str:
     name, aux = borrowed
-    return name if aux is None else f"{name}:{aux:g}"
+    label = name if aux is None else f"{name}:{aux:g}"
+    if borrowed is _borrow and _params:
+        label += "+" + _tweaks(_params)
+    return label
 
 
 def _sig(plan):
@@ -247,10 +279,11 @@ def _record(state, pid, root, rec) -> None:
 def play_one(cell: Cell, seed: int, seats: tuple[str, ...], stop: int,
              borrow: tuple[str, float | None], opp: Seat | None,
              instead: tuple[str, float | None] | None = None,
-             with_: dict[str, float] | None = None) -> dict:
+             with_: dict[str, float] | None = None,
+             params: dict[str, float] | None = None) -> dict:
     """One game; ``seats[i]`` holds pid ``i + 1`` and is VARIANT, BASE or the
     opponent's label. Returns the ledger row."""
-    global _under_test, _borrow, _instead, _with, _tally
+    global _under_test, _borrow, _instead, _with, _params, _tally
     if "knower" not in ai.STRATEGIES:
         ai.load_models()
     _patch()
@@ -269,6 +302,7 @@ def play_one(cell: Cell, seed: int, seats: tuple[str, ...], stop: int,
         player.ai_params = replace(player.ai_params, aux=1.0 if aux is None else aux)
     _under_test = frozenset(pid for pid, seat in enumerate(seats, start=1) if seat == VARIANT)
     _borrow, _instead, _with, _tally = borrow, instead, dict(with_ or {}), {}
+    _params = dict(params or {})
     ms: dict[int, float] = defaultdict(float)
     calls: Counter = Counter()
 
@@ -318,8 +352,10 @@ def _key(cell: str, seed: int, seats) -> str:
 
 
 def ledger(label: str, borrow: Seat, stop: int, instead: Seat | None = None,
-           with_: dict[str, float] | None = None) -> Path:
+           with_: dict[str, float] | None = None,
+           params: dict[str, float] | None = None) -> Path:
     name = (str(borrow) + "".join(f"_{k}={v:g}" for k, v in sorted((with_ or {}).items()))
+            + "".join(f"_{k}={v:g}" for k, v in sorted((params or {}).items()))
             + (f"_for_{instead}" if instead is not None else ""))
     return RESULTS / label / f"{name.replace(':', '@')}_stop{stop}.jsonl"
 
@@ -400,7 +436,49 @@ def report(rows: list[dict], cells: list[Cell], opps: list[str], title: str) -> 
                   f"  n {n:3d}   ms/decide x{cost:.2f}")
         dm, dz, n = _mean_z(diffs, 0.0)
         print(f"  {'pooled':<16} {'':16}  {100 * dm:+5.1f} pts  z {dz:+5.2f}  n {n:3d}")
+        turns_report(rows, cells, opp)
         shares([r for r in rows if opp in r["seats"]], cells)
+
+
+def won_turns(rows: list[dict], cell: Cell, arm: str, other: str) -> dict[tuple, int]:
+    """``{(seed, seating index): turns}`` for each game ``arm`` won."""
+    order = {tuple(s): i for i, s in enumerate(seatings(cell, arm, other))}
+    out = {}
+    for r in rows:
+        seats = tuple(r["seats"])
+        if r["cell"] != str(cell) or seats not in order or r["winner"] is None:
+            continue
+        if seats[r["winner"] - 1] == arm:
+            out[(r["seed"], order[seats])] = r["turns"]
+    return out
+
+
+def turns_report(rows: list[dict], cells: list[Cell], opp: str) -> None:
+    """Turns to win with the candidate and without, on the games both arms won in
+    the same seating; z over those pairs."""
+    print(f"\nturns to win against {opp}, games both arms won (paired by seed and seating)")
+    pooled_d, pooled_rel = [], []
+    for cell in cells:
+        v = won_turns(rows, cell, VARIANT, opp)
+        b = won_turns(rows, cell, BASE, opp)
+        keys = [k for k in v if k in b]
+        d = [v[k] - b[k] for k in keys]
+        rel = [v[k] / b[k] - 1 for k in keys]
+        pooled_d += d
+        pooled_rel += rel
+        if not keys:
+            continue
+        dm, dz, n = _mean_z(d, 0.0)
+        bm = statistics.mean(b[k] for k in keys)
+        fewer = sum(x < 0 for x in d)
+        more = sum(x > 0 for x in d)
+        print(f"  {cell!s:<16} {bm:6.1f} -> {bm + dm:6.1f}  {dm:+5.2f} turns "
+              f"({100 * statistics.mean(rel):+5.1f}%)  z {dz:+5.2f}  n {n:3d}"
+              f"  fewer {fewer} more {more}")
+    if pooled_d:
+        dm, dz, n = _mean_z(pooled_d, 0.0)
+        print(f"  {'pooled':<16} {'':16}  {dm:+5.2f} turns "
+              f"({100 * statistics.mean(pooled_rel):+5.1f}%)  z {dz:+5.2f}  n {n:3d}")
 
 
 def shares(rows: list[dict], cells: list[Cell]) -> None:
@@ -468,13 +546,13 @@ def _cpu_ms(board, pid: int, under: frozenset[int]) -> float:
 
 
 def time_cost(cells: list[Cell], seeds: range, stop: int, borrow, instead=None,
-              with_=None) -> None:
+              with_=None, params=None) -> None:
     """CPU ms of a decide with the candidate and without, on the same positions,
     which go first alternating, in this process."""
-    global _borrow, _instead, _with
+    global _borrow, _instead, _with, _params
     _patch()
     ai.set_budget_scale(math.inf)
-    _borrow, _instead, _with = borrow, instead, dict(with_ or {})
+    _borrow, _instead, _with, _params = borrow, instead, dict(with_ or {}), dict(params or {})
     what = (_label(borrow) + "".join(f" {k}={v:g}" for k, v in _with.items())
             + (f" in place of {_label(instead)}" if instead else ""))
     print(f"CPU ms a decide, knower at stop {stop}, without and with {what}; "
@@ -508,6 +586,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="knower's Oracle stop: 2 Search (default), 3 Council")
     ap.add_argument("--with", dest="with_", action="append", default=[],
                     help="CONST=VALUE on the borrowed bot's module, around its calls only")
+    ap.add_argument("--params", action="append", default=[],
+                    help="FIELD=VALUE on the borrowed bot's seat's AiParams, around its calls only")
     ap.add_argument("--instead", default=None,
                     help="name[:aux] of a bot knower borrows at the stop, for the candidate to replace")
     ap.add_argument("--vs", nargs="*", default=["knower"],
@@ -536,21 +616,27 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(getattr(module, const, None), (bool, int, float)) or not value:
             ap.error(f"--with {item}: {borrow.name} has no number or flag {const!r}")
         with_[const] = float(value)
+    params = {}
+    for item in args.params:
+        field, _, value = item.partition("=")
+        if field not in {f.name for f in fields(AiParams)} or field == "aux" or not value:
+            ap.error(f"--params {item}: not an AiParams field (aux is the borrow's own stop)")
+        params[field] = float(value)
     k = sys.modules[ai.STRATEGIES["knower"].__module__]
     borrowed = k.EXTERNAL_CANDIDATES + (k.COUNCIL_CANDIDATES if args.stop == k.COUNCIL else ())
     if swap is not None and swap not in borrowed:
         ap.error(f"knower does not borrow {instead} at stop {args.stop}; it borrows "
                  + ", ".join(_label(e) for e in borrowed))
-    if swap is None and (borrow.name, borrow.aux) in borrowed:
+    if swap is None and not params and (borrow.name, borrow.aux) in borrowed:
         ap.error(f"knower already borrows {borrow} at stop {args.stop}; a second copy "
                  "could never be picked")
     cells = [Cell.parse(c) for c in (args.cell or CELLS)]
     if args.time:
         time_cost(cells, range(args.seed_base, args.seed_base + args.seeds), args.stop,
-                  (borrow.name, borrow.aux), swap, with_)
+                  (borrow.name, borrow.aux), swap, with_, params)
         return 0
     rev = play_rev()
-    path = ledger(args.label or rev, borrow, args.stop, instead, with_)
+    path = ledger(args.label or rev, borrow, args.stop, instead, with_, params)
     rows = load(path)
     if not args.report and foreign_revs(rows, rev):
         ap.error(f"{path} holds games played by rev {', '.join(foreign_revs(rows, rev))}, and "
@@ -572,7 +658,7 @@ def main(argv: list[str] | None = None) -> int:
             with ProcessPoolExecutor(args.jobs, mp_context=multiprocessing.get_context("spawn")) as pool, \
                     open(path, "a") as fh:
                 futures = [pool.submit(play_one, c, s, seats, args.stop, (borrow.name, borrow.aux),
-                                       o, swap, with_) for c, s, seats, o in jobs]
+                                       o, swap, with_, params) for c, s, seats, o in jobs]
                 for i, fut in enumerate(as_completed(futures), 1):
                     row = {**fut.result(), **stamp}
                     fh.write(json.dumps(row) + "\n")
@@ -585,6 +671,7 @@ def main(argv: list[str] | None = None) -> int:
         print("no games in the ledger for these seeds")
         return 1
     what = (str(borrow) + "".join(f" {k}={v:g}" for k, v in with_.items())
+            + (f"+{_tweaks(params)}" if params else "")
             + (f" in place of {instead}" if instead else ""))
     report(rows, cells, args.vs, f"knower at stop {args.stop} + {what}, "
                                  f"seeds {args.seed_base}+{args.seeds}")
