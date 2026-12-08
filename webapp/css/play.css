@@ -232,7 +232,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
   position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
   background: rgba(5, 6, 12, .7); text-align: center;
 }
-#veil .stack { display: flex; flex-direction: column; align-items: center; gap: 0; padding: 16px; max-width: 100%; }
+#veil .stack { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 16px;
+  max-width: 100%; }
+/* The download icon, in the stack's top right corner: not one of the grid's buttons. */
+#veil .save-log { position: absolute; top: 0; right: 0; width: 36px; height: 36px; padding: 0;
+  border: 1px solid rgba(190, 205, 225, .35); border-radius: 50%; background: rgba(12, 14, 24, .8);
+  color: rgb(190, 205, 225); font-size: 20px; line-height: 1; cursor: pointer; }
+#veil .save-log:hover { border-color: rgb(190, 205, 225); color: #fff; }
 #veil h1 { margin: 0 0 6px; font-size: 30px; font-weight: bold; }
 #veil p { margin: 0 0 4px; font-size: 18px; }
 #veil p.small { font-size: 14px; }

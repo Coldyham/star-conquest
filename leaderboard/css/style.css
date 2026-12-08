@@ -1211,11 +1211,14 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
   color: var(--gold); text-transform: uppercase;
 }
 .campaign-detail p { margin: 0.35rem 0; }
-.campaign-detail .head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
-.campaign-detail .head-row h3 { margin-bottom: 0.5rem; }
+.campaign-detail .head-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem;
+}
+.campaign-detail .head-row h3 { margin: 0; }
 .campaign-detail h3 .kind { color: var(--dim); }
 .campaign-detail .lore {
-  flex: none; width: 1.4rem; height: 1.4rem; padding: 0; border: 1px solid var(--dim); border-radius: 50%;
+  /* margin: 0 undoes every button's 1.5rem top margin, which dropped it below the heading. */
+  flex: none; width: 1.4rem; height: 1.4rem; margin: 0; padding: 0; border: 1px solid var(--dim); border-radius: 50%;
   background: none; color: var(--dim); font: italic bold 0.85rem/1 Georgia, serif;
   text-transform: none; box-shadow: none; cursor: pointer;
   animation: none; /* only a page's default action pulses */

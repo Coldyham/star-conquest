@@ -268,7 +268,7 @@ def over_node(ui: Ui, node_id: int) -> str | None:
 
 def over_key(state: GameState, ui: Ui, name: str) -> str | None:
     """A key on the game-over veil: retry, a new map (or the next stage),
-    the menu, history, and the two ways to share."""
+    the menu, history, the two ways to share, and the match as a file."""
     if name == "t":
         # A run's decided game offers Try again (a new step) or nothing.
         if ui.run_id and ui.run_note:
@@ -290,6 +290,8 @@ def over_key(state: GameState, ui: Ui, name: str) -> str | None:
         return "share"
     if name == "l":
         return "leaderboard"
+    if name == "d":
+        return "download"
     return None
 
 

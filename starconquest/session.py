@@ -923,6 +923,10 @@ class Session:
                             else app.share_challenge(self.settings, state, ui, self.seed, self.log))
         elif name == "leaderboard" and ui.can_post(state):
             self._leaderboard()
+        elif name == "download" and state.winner is not None:
+            # The end screen's download icon: this match's log, to keep a try
+            # before posting it (as the menu's "download last game" would).
+            hostio.emit("download", **files.match_file(self.log).effect())
         return {"fresh": False, "view": self._view()}
 
     def _fork(self, turn: int) -> dict:

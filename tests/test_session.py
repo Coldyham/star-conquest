@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from starconquest import hostio, hud, paths, share
+from starconquest import hostio, hud, paths, play, share
 from starconquest.session import API_VERSION, Session
 
 PAGE = {"origin": "http://127.0.0.1:8000", "hostname": "127.0.0.1", "pathname": "/next/", "hash": ""}
@@ -569,6 +569,17 @@ def test_a_win_is_shared_as_a_challenge_link(session):
     [clip] = _effects(reply, "clipboard")
     assert clip["text"].startswith(PAGE["origin"] + "/next/#")
     assert reply["result"]["view"]["over"]["notes"].startswith("Challenge link copied")
+
+
+def test_the_end_screens_download_hands_over_this_matchs_log(session):
+    """A try kept before it is posted: the end screen's corner icon (or D)."""
+    _human_game(session)
+    assert not _effects(_call(session, "game.action", name="download"), "download")   # not while it is played
+    _won(session)
+    reply = _call(session, "game.action", name="download")
+    [file] = _effects(reply, "download")
+    assert json.loads(file["text"])["match_id"] == session.log.match_id
+    assert play.over_key(session.state, session.ui, "d") == "download"
 
 
 def test_the_entry_form_opens_on_the_result_and_its_log_goes_up(session):
