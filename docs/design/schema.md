@@ -103,7 +103,7 @@ game uploaded logs and for any hand-written link.
 `submitted_at` is the one column the public may not write: its insert grant
 is by column and leaves it out, so it is always the server's `now()`.
 `counted_scores` trusts it for the legacy cutoff, the 24 hours' grace and
-which post of a match or game came first, and `public_replays` trusts it to
+which post of a match came first, and `public_replays` trusts it to
 tell the player's own upload from a later one. With a table grant, a backdated
 score fell under the legacy rule and counted with no replay. A copy of someone
 else's match backdated before theirs became the first post, and their score
@@ -174,7 +174,8 @@ decided again, which is how rows from before the column get one.
 per turn), so it names the game rather than the upload. A copy re-encoded with
 a fresh `match_id`, a flipped `"ai"` flag or an order the engine drops passes
 through the same boards and digests the same. It is `''` when the log didn't
-replay. A `verified` row without one is decided again.
+replay. A `verified` row without one is decided again. Nothing counts by it
+since 2026-12-09 ("counted_scores and the crowns").
 
 ## playstyle_readings
 
@@ -352,7 +353,7 @@ volume, which a count of wins or maps would pay out for grinding easy setups.
 not. A score that names a replay and is still unchecked or `missing` counts for
 its first 24 hours. A score posted before `sc_legacy_cutoff()` (2026-10-15)
 counts under the rule it was posted under. Only the first score posted for a
-`match_id` counts, and only the first for a game (`game_digest`).
+`match_id` counts; the same game posted under a fresh one counts again.
 `game_summary`'s best reads it too: a score that can't hold a crown isn't a
 map's record either, so a map can have scores and no best. See
 [`campaign.md`](campaign.md), "Crowns, the weekly
@@ -382,20 +383,28 @@ scores carrying a `match_id` had no log.
 - **First post per match**, because a verified `match_id` is public and a copy
   under a second name inherited its check. A clause in the view rather than a
   unique index: nothing to migrate, and a player posting twice is harmless.
-- **First post per game**, by `score_checks.game_digest`, because a public
-  replay can be uploaded again under a fresh `match_id`. That copy is the
-  first post of its "match" and verifies on its own, so the `match_id` rule
-  alone doesn't catch it. Two honest games pass through the same boards only
-  if every order in them is the same, so an identical game counts once.
-- **The two "first" checks must stay index lookups.** `game_summary` reads
+- **Not first post per game.** From 2026-12-09 the same game posted again
+  under a fresh `match_id` counts each time, though it replays through the
+  same boards (`score_checks.game_digest`, still recorded, read by nothing).
+  Counting a game once by its digest was meant to stop a public replay being
+  re-uploaded under another name, but a copy can only tie, and a tie never
+  takes a record or a crown from whoever posted first. What it did catch was
+  a player re-posting their own line: a win posted to keep it while they had
+  no campaign move left, then posted again (rewound a turn, or replayed from
+  scratch) once they had one, never counted the second time, and so never
+  became a move. Two players finding the same line on a puzzle with one best
+  answer were caught too. During a campaign week a node's replays are
+  embargoed, so a copy there, the one place a tie does something (passage),
+  can't be made.
+- **The `match_id` check must stay an index lookup.** `game_summary` reads
   `counted_scores` three times per map (best, ties, contenders), and the home
   page's filters and sorts make it do so for every map. On 2026-12-03 (357
-  maps, 1,011 scores) neither check could use an index: the `match_id` one
-  rescanned every score and the digest one rebuilt every earlier score's
-  check, per score. That was 2.6 s of the default page's 2.9 s, past the
-  public role's 3 s statement timeout. Each subquery now restates its outer
-  `<> ''` on the inner row, which lets the partial indexes
-  (`scores_match_id_idx`, `score_checks_digest_idx`) serve it.
+  maps, 1,011 scores) neither "first" check (this one and the digest one, since
+  dropped) could use an index: the `match_id` one rescanned every score and
+  the digest one rebuilt every earlier score's check, per score. That was
+  2.6 s of the default page's 2.9 s, past the public role's 3 s statement
+  timeout. The subquery restates its outer `<> ''` on the inner row, which
+  lets the partial index `scores_match_id_idx` serve it.
 
 ## The grant trap
 

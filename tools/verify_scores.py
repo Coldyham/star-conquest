@@ -35,9 +35,9 @@ A stored ``verified`` is never taken back (``settle``): the score reproduced
 under the code it was played under.
 
 A log that replays also leaves a ``game_digest``: a hash of every board the
-replay passed through. ``counted_scores`` counts one game once by it, since a
-public replay can be uploaded again under a fresh ``match_id`` and posted under
-another name. Anything that leaves every board the same, an order the engine
+replay passed through, a record of which posts are the same game. Nothing counts
+by it: ``counted_scores`` counts the same game posted under a fresh ``match_id``
+again (docs/design/schema.md, "counted_scores and the crowns"). Anything that leaves every board the same, an order the engine
 drops or a flipped ``"ai"`` flag, leaves the digest the same too.
 
 Beside the verdict, ``outdated`` says whether the score is still comparable with
@@ -154,8 +154,7 @@ def pending(scores: list[dict], done: dict[int, dict], rev: str, *,
     A row that names no ``log_id`` is retried too: it was decided before verdicts
     recorded their log, and until it names one ``--prune`` cannot tell which
     upload to keep and ``public_replays`` cannot tell which to serve. So is a
-    ``verified`` row with no ``game_digest``, which ``counted_scores`` needs to
-    count its game once.
+    ``verified`` row with no ``game_digest``, so every check records its game.
     """
     out = []
     for score in scores:

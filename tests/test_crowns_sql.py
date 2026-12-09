@@ -258,10 +258,11 @@ def test_a_replay_is_the_log_its_matchs_first_score_was_checked_on(board):
                                  "b000000000000003|own"]
 
 
-def test_a_game_counts_once_whatever_match_it_is_posted_under(board):
-    """A verified replay is public, so it can be uploaded again under a fresh
-    match_id and posted under another name. It replays through the same boards
-    (score_checks.game_digest), so only its first post counts."""
+def test_the_same_game_counts_again_under_a_fresh_match(board):
+    """A game posted again under a fresh match_id counts each time, even though
+    it replays through the same boards (score_checks.game_digest): a player
+    re-posting their own line, or two players finding the same one. A copy only
+    ties, and a tie never takes a record from whoever posted first."""
     _psql("""
       insert into games (game_key, mode, players, nodes, seed, settings_json)
         values ('twin', 'random', 2, 18, 0, '{}');
@@ -279,7 +280,7 @@ def test_a_game_counts_once_whatever_match_it_is_posted_under(board):
     """, board)
     rows = _psql("select user_name from counted_scores where game_key = 'twin'"
                  " order by user_name", board)
-    assert rows.splitlines() == ["alice", "cara"]
+    assert rows.splitlines() == ["alice", "bob", "cara"]
 
 
 def test_a_maps_record_is_its_best_counted_score(board):
