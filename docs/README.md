@@ -103,7 +103,7 @@ records under `results/`; the argparse ones take `--help`, and each module docst
 | `gen_bot_stops.py` | Regenerate the board's `bot-stops.mjs` | bot-families.md |
 | `win_turns.py` | Turns to win; `--label NEW --base OLD` pairs two trees | win-turns.md |
 | `puzzle_bench.py` | Turns to win on the stored and dealt daily puzzles; `--set` a bot constant, `--tree` another checkout, `--base` pairs two | council.md |
-| `candidate_bench.py` | A bot as one more knower candidate, paired | knower.md, council.md |
+| `candidate_bench.py` | A bot (or its seat's `AiParams` tweaked) as one more knower candidate, paired, in wins and turns | knower.md, council.md |
 | `pileup_bench.py`, `bait_bench.py` | knower's pile-up pricing; Search offered bait openings | knower.md |
 | `mp_tactics.py`, `guard_census.py` | marshal's multiplayer tactics; is the guard a pool | marshal.md |
 | `coupling_census.py` | Which marshal constants share decisions | marshal-joint.md |
