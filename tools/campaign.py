@@ -42,11 +42,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from starconquest import config, mapgen
+from starconquest import ai, config, mapgen
 from starconquest.model import AiParams
 from starconquest.settings import (
     ADV_ECON, ADV_FOG, ADV_MAP, ADV_TRAVEL, RANDOM_STRATEGY, Settings, apply_globals,
-    ROLL_FLOORS, build_state, randomise_knobs, roll_seed,
+    ROLL_FLOORS, build_state, randomise_knobs, roll_seed, setup_warnings,
 )
 from tools.bot_replay import MISSING_CREDENTIALS, ApiError, Supabase, credentials
 from tools.craters import CRATERS
@@ -154,7 +154,8 @@ def families(games: list[dict], before: dt.date) -> list[Family]:
     and one played once as a test would otherwise turn up week after week. A
     config below a ``settings.ROLL_FLOORS`` entry is left out too: the dice never
     deal it, so neither does the week, and so is one that fails
-    ``starts_in_time``."""
+    ``starts_in_time``, or whose chosen bots warn that they will play slowly
+    (``plays_quickly``; a random seat is judged on each node's own seed)."""
     cutoff = dt.datetime.combine(before, dt.time(), dt.UTC)
     out: dict[str, Family] = {}
     for row in games:
@@ -167,6 +168,8 @@ def families(games: list[dict], before: dt.date) -> list[Family]:
         if any(getattr(parsed, attr) < floor for attr, floor in ROLL_FLOORS.items()):
             continue
         if not starts_in_time(parsed):
+            continue
+        if not plays_quickly(_as_node(parsed, None)):
             continue
         seen = dt.datetime.fromisoformat(str(row["first_seen_at"]))
         if seen >= cutoff:
@@ -187,6 +190,46 @@ def starts_in_time(settings: Settings) -> bool:
     scaled = sum(w * round(settings.garrison_k / p) for p, w in weights.items()) / sum(weights.values())
     neutral = settings.garrison_base + scaled + settings.garrison_jitter / 2
     return settings.home_start_ships + FIRST_MOVE_TURNS // settings.home_production >= neutral
+
+
+def plays_quickly(settings: Settings) -> bool:
+    """Whether no bot on the node, the player in seat 1, warns before Start
+    that it will play slowly or think short (``settings.setup_warnings``, the
+    menu's "This setup may play slowly"): Knower searching past its budget on
+    long lanes, Evolved's look-ahead on a big map. A random seat is judged only
+    once the seed is fixed. The week of 2026-12-07 dealt a "?" with Knower at
+    Search on 19-turn lanes, and it took 135 turns."""
+    _load_models()
+    return not setup_warnings(settings, {1})
+
+
+_models_loaded = False
+
+
+def _load_models() -> None:
+    """Register ``models/`` once: the warning hooks live there."""
+    global _models_loaded
+    if not _models_loaded:
+        ai.load_models()
+        _models_loaded = True
+
+
+def _as_node(settings: Settings, seed: int | None) -> Settings:
+    """``settings`` as a node deals it: on ``seed``, played by hand from seat
+    1 with the default bot there."""
+    settings.seed, settings.autoplay, settings.challenge = seed, False, None
+    settings.ai_strategy[0], settings.ai[0] = Settings().ai_strategy[0], AiParams()
+    return settings
+
+
+def _quick_seed(settings: Settings, rng: random.Random, taken: set[tuple[str, int]]) -> int | None:
+    """A free seed on which ``settings`` ``plays_quickly`` (a random seat's
+    pick comes from the seed), or None if ``SEED_TRIES`` find none."""
+    for _ in range(SEED_TRIES):
+        seed = _fresh_seed(rng, taken, settings.mode)
+        if plays_quickly(_as_node(settings, seed)):
+            return seed
+    return None
 
 
 def _fresh_seed(rng: random.Random, taken: set[tuple[str, int]], mode: str) -> int:
@@ -210,14 +253,31 @@ def _node_setup(settings: Settings, seed: int) -> tuple[dict, int]:
     play by hand cannot keep (``app.forget_unplayed_bot``), so the win would
     post to a different map. Each seat's random pick is derived from the seed
     and its own seat alone, so this moves no opponent."""
-    settings.seed, settings.autoplay, settings.challenge = seed, False, None
-    settings.ai_strategy[0], settings.ai[0] = Settings().ai_strategy[0], AiParams()
+    _as_node(settings, seed)
     state = build_state(settings, seed)
     return settings.token_dict(), len(state.systems)
 
 
+def _from_families(families: list[Family], rng: random.Random,
+                   taken: set[tuple[str, int]]) -> tuple[dict, int]:
+    """A node from one of ``families``, drawn again while the one drawn finds
+    no seed that ``plays_quickly``; the defaults if none does."""
+    for _ in range(SEED_TRIES):
+        if not families:
+            break
+        node = _from_family(rng.choice(families), rng, taken)
+        if node is not None:
+            return node
+    node = _from_family(Family(setup=Settings.defaults().token_dict(), plays={}), rng, taken)
+    assert node is not None   # the defaults' bots never warn
+    return node
+
+
 def _from_family(family: Family, rng: random.Random,
-                 taken: set[tuple[str, int]]) -> tuple[dict, int]:
+                 taken: set[tuple[str, int]]) -> tuple[dict, int] | None:
+    """A node on ``family``'s config, or None when ``SEED_TRIES`` seeds deal
+    no bots that play quickly (a seat it chose may warn only once turned
+    symmetric)."""
     settings = Settings.from_dict(dict(family.setup))
     if family.plays:   # the mode it is usually played in, not whichever row came first
         modes = sorted(family.plays)
@@ -232,7 +292,8 @@ def _from_family(family: Family, rng: random.Random,
         # symmetric, or the default hub), so roll it; a layout people do play
         # is its own family and keeps its own.
         settings.layout = _symmetric_layout(rng)
-    return _node_setup(settings, _fresh_seed(rng, taken, settings.mode))
+    seed = _quick_seed(settings, rng, taken)
+    return None if seed is None else _node_setup(settings, seed)
 
 
 def _symmetric_layout(rng: random.Random) -> str:
@@ -244,21 +305,26 @@ def _symmetric_layout(rng: random.Random) -> str:
 def _mystery(rng: random.Random, taken: set[tuple[str, int]]) -> tuple[dict, int]:
     """A "?" node: default settings with every Advanced knob rolled, and random
     players, systems, map type and opponents. The knobs are rolled again until
-    they pass ``starts_in_time``."""
-    settings = Settings.defaults()
+    they pass ``starts_in_time``, and the whole roll, seed and the opponents it
+    deals included, again until it ``plays_quickly``."""
     for _ in range(SEED_TRIES):
-        randomise_knobs(settings, ADV_MAP + ADV_TRAVEL + ADV_ECON + ADV_FOG, rng)
-        if starts_in_time(settings):
-            break
-    else:
-        raise RuntimeError('no "?" roll started in time')   # about one in 10^26
-    settings.players = rng.randint(config.MIN_PLAYERS, config.MAX_PLAYERS)
-    settings.nodes = rng.randint(settings.min_nodes(), MYSTERY_MAX_NODES)
-    settings.mode = rng.choice(("random", "symmetric"))
-    if settings.mode == "symmetric":
-        settings.layout = _symmetric_layout(rng)
-    settings.ai_strategy = [RANDOM_STRATEGY] * config.MAX_PLAYERS
-    return _node_setup(settings, _fresh_seed(rng, taken, settings.mode))
+        settings = Settings.defaults()
+        for _ in range(SEED_TRIES):
+            randomise_knobs(settings, ADV_MAP + ADV_TRAVEL + ADV_ECON + ADV_FOG, rng)
+            if starts_in_time(settings):
+                break
+        else:
+            raise RuntimeError('no "?" roll started in time')   # about one in 10^26
+        settings.players = rng.randint(config.MIN_PLAYERS, config.MAX_PLAYERS)
+        settings.nodes = rng.randint(settings.min_nodes(), MYSTERY_MAX_NODES)
+        settings.mode = rng.choice(("random", "symmetric"))
+        if settings.mode == "symmetric":
+            settings.layout = _symmetric_layout(rng)
+        settings.ai_strategy = [RANDOM_STRATEGY] * config.MAX_PLAYERS
+        seed = _fresh_seed(rng, taken, settings.mode)
+        if plays_quickly(_as_node(settings, seed)):
+            return _node_setup(settings, seed)
+    raise RuntimeError('no "?" roll played quickly')
 
 
 def _layout(n_field: int, n_homes: int, rng: random.Random):
@@ -330,7 +396,6 @@ def build_campaign(start: dt.date, games: list[dict], active: int,
     # config, and a million seeds make the difference moot.
     taken = {(str(row.get("settings_json", {}).get("mode", "random")), int(row["seed"]))
              for row in games}
-    fallback = Family(setup=Settings.defaults().token_dict(), plays={})
     total = n_field + len(homes)
     cuts = cut_nodes(n_field, lanes)
     open_field = [i for i in range(n_field) if i not in cuts] or list(range(n_field))
@@ -349,14 +414,14 @@ def build_campaign(start: dt.date, games: list[dict], active: int,
     plain_field = [i for i in range(n_field) if i not in mystery]
     for left, index in zip(range(len(plain_field), 0, -1), plain_field):
         allowed = _open_bands(counts, limits, left, present)
-        candidates = [family for family, band in sized if band in allowed] or pool or [fallback]
+        candidates = [family for family, band in sized if band in allowed] or pool
         for _ in range(SEED_TRIES):
-            built[index] = _from_family(rng.choice(candidates), rng, taken)
+            built[index] = _from_families(candidates, rng, taken)
             if band_of(built[index][1]) in allowed:
                 break
         counts[band_of(built[index][1])] += 1
     for index in range(n_field, total):
-        built[index] = _from_family(rng.choice(pool) if pool else fallback, rng, taken)
+        built[index] = _from_families(pool, rng, taken)
     # The biggest field maps move onto the cut nodes, biggest first in id order;
     # the rest keep the order they were drawn in.
     plain = [i for i in range(n_field) if i not in mystery]

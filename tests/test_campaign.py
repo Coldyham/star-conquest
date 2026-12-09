@@ -321,3 +321,42 @@ def test_a_band_the_pool_lacks_owes_nothing_and_the_week_still_fills():
     for seed in range(5):
         graph = _graph(seed=seed, games=small)
         assert sum(_field_bands(graph)) == campaign.field_count(3)
+
+
+# The node of the week of 2026-12-07 (b622edd7eb7f8742): its random seats dealt
+# Knower at Search on 19-turn lanes.
+SLOW_TURNS: dict[str, Any] = {
+    "mode": "random", "seed": 20399347, "nodes": 15, "players": 5, "fog_scout": 3, "fog_sight": 2,
+    "garrison_k": 35, "ai_strategy": ["heuristic", "random", "random", "random", "random"],
+    "node_jitter": 0.8, "lloyd_passes": 2, "garrison_base": 19, "garrison_jitter": 8,
+    "home_start_ships": 44, "ship_ly_per_turn": 1.5, "relax_min_sep_frac": 0.05,
+    "extra_edge_fraction": 0.45, "max_edge_length_frac": 0.35, "ship_speed_growth_pct": 1.85}
+
+
+def test_a_seed_whose_bots_would_play_slowly_is_never_dealt():
+    """Its random seats are judged on the seed: that one warns, and the config
+    still deals on a seed whose bots don't."""
+    assert not campaign.plays_quickly(Settings.from_dict(dict(SLOW_TURNS)))
+    row = {"game_key": "k", "settings_json": dict(SLOW_TURNS), "seed": SLOW_TURNS["seed"],
+           "first_seen_at": "2026-09-01T00:00:00+00:00"}
+    assert len(campaign.families([row], START)) == 1
+    for seed in range(10):
+        for node in _graph(games=[row], seed=seed)["nodes"]:
+            assert campaign.plays_quickly(Settings.from_dict(dict(node["settings"])))
+
+
+def test_a_config_whose_chosen_bots_would_play_slowly_is_never_a_node():
+    """The same bots chosen by hand (Knower at Search replaying Actuary) warn
+    on any seed."""
+    slow = dict(SLOW_TURNS, ai_strategy=["heuristic", "knower", "actuary", "knower", "thinker"])
+    slow["ai"] = [{}, {"aux": 2.0}, {"aux": 3.0}, {"aux": 2.0}, {}]
+    row = {"game_key": "k", "settings_json": slow, "seed": 1, "first_seen_at": "2026-09-01T00:00:00+00:00"}
+    assert not campaign.plays_quickly(Settings.from_dict(dict(slow, seed=None)))
+    assert campaign.families([row], START) == []
+
+
+def test_no_mystery_node_plays_slowly():
+    for seed in range(20):
+        for node in _graph(seed=seed)["nodes"]:
+            if node["mystery"]:
+                assert campaign.plays_quickly(Settings.from_dict(dict(node["settings"])))

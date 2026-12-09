@@ -156,6 +156,22 @@ out, and `_mystery` rolls its knobs again until they pass.
   shows it as one again. It labels the slow node but still deals it, and
   flags the playable rolled ones too.
 
+**Nor may its bots warn that they will play slowly** (`campaign.plays_quickly`,
+built 2026-12-09): no node deals a setup on which `settings.setup_warnings`,
+the menu's "This setup may play slowly", has anything to say with the player
+in seat 1. The week of 2026-12-07 dealt a "?" (`b622edd7eb7f8742`) whose
+random seats drew Knower at Search beside Actuary on 19-turn lanes: ~12 s a
+turn wanted against a 150 ms guard, so a one-turn look-ahead, and 135 turns to
+win. The daily's dealer already refused such a deal (`dealer.deal`).
+
+- A random seat's pick comes from the seed, so the check runs per seed:
+  `_from_family` tries fresh seeds (`_quick_seed`) and, if none passes, another
+  family is drawn (`_from_families`); `_mystery` rolls the whole "?" again,
+  knobs, size and seed together. `families` drops a config only when the bots
+  it chose by hand warn whatever the seed.
+- *Measured on the pool of 2026-12-09* (211 families): it drops one family and
+  redraws about one seed in ten; ten weeks build in 2 s.
+
 ## Field maps by size
 
 **Built 2026-12-01.** The worker drew every node uniformly over config
