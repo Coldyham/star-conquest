@@ -34,8 +34,9 @@ against, are in [`campaign-fleets.md`](campaign-fleets.md). Split out of
   `settings.randomise_knobs` — the menu's dice, so never below a
   `settings.ROLL_FLOORS` entry (sight 0 is opt-in only), and a played config
   below one is never a node either; nor is a setup, rolled or played, that
-  fails `starts_in_time` (see "A node you can start on"); a symmetric node whose config names no `layout`
-  rolls one of `mapgen.SYMMETRIC_LAYOUTS`), and a ring of homes, one lane each off the edge
+  fails `starts_in_time` (see "A node you can start on"); every symmetric node
+  rolls one of `mapgen.SYMMETRIC_LAYOUTS`, and a config's layouts are one family:
+  "A config's layouts are one family"), and a ring of homes, one lane each off the edge
   nodes `mapgen.peripheral_starts` picks. A *cut node* (`cut_nodes`: one whose
   loss splits the field, so a single par-tight score there walls off what lies
   behind it) gets one of the week's biggest maps and never a "?"; meshing the
@@ -205,6 +206,33 @@ nodes and scaled in proportion (fewest rounded down, most up; `band_limits`):
   nodes): the old draw put 37 of 50 weeks outside these limits and 12 had five
   or more maps under 10 systems; with the bands none is outside, averaging 3.2,
   4.7, 2.5 and 1.6 per band. Weeks already dealt are stored and never move.
+
+## A config's layouts are one family
+
+**Built 2026-12-09.** A family's mode is drawn by its plays, and a random
+deal turns symmetric a quarter of the time (`SYMMETRIC_CHANCE`) while its
+symmetric plays are under a fifth of its random ones (`SYMMETRIC_SHARE`), so
+the week's symmetric share should settle. It never did: a turned node rolled
+its layout, and `family_key` kept `layout`, which a setup carries unless it is
+`hub`. Three turned nodes in four, once played, were a new family played only
+symmetric, drawn as often as any other and always dealt symmetric, while the
+family they came from never reached its share and kept turning.
+
+On the public data for the week of 2026-12-07: of 202 families, 55 were
+symmetric-only on `ring`, `wheel` or `core` and only 9 had plays in both modes;
+a week's symmetric nodes went from 1 in 16 (2026-10-05) to 6 to 10 in 16 from
+2026-10-19 on. The expected symmetric share of a draw was 52%, and would have
+climbed toward about four in five as every random family grew its three
+layouts.
+
+So `layout` is left out of `family_key`, and every symmetric deal rolls one.
+That folds the spin-offs back (expected share 47%), and it no longer climbs:
+past the share, the week deals each mode in proportion to its plays. A layout
+people chose is no longer kept on its node. What stays high is players' own
+choice: about one family in five is played only symmetric. Not counting the
+campaign's own deals toward a family's plays (its node seeds are in
+`campaigns`) was measured at 42% and left out, as more machinery than the
+difference warrants.
 
 ## Node names: lunar craters
 

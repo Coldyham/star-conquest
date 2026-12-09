@@ -134,10 +134,13 @@ def _open_bands(counts: list[int], limits: list[tuple[int, int]], left: int,
 
 
 def family_key(setup: dict) -> str:
-    """A config's identity for choosing nodes: the setup minus seed, autoplay and
-    mode, so a config's random and symmetric versions share one family. Only used
-    here, to pick; matching a node to its games is ``sc_config_key``'s job."""
-    rest = {k: v for k, v in setup.items() if k not in ("seed", "autoplay", "mode", "challenge")}
+    """A config's identity for choosing nodes: the setup minus seed, autoplay,
+    mode and layout, so a config's random and symmetric versions, whatever their
+    layout, share one family and the symmetric plays the week deals count toward
+    ``SYMMETRIC_SHARE``. Only used here, to pick; matching a node to its games
+    is ``sc_config_key``'s job."""
+    rest = {k: v for k, v in setup.items()
+            if k not in ("seed", "autoplay", "mode", "challenge", "layout")}
     return json.dumps(rest, sort_keys=True, separators=(",", ":"))
 
 
@@ -287,10 +290,7 @@ def _from_family(family: Family, rng: random.Random,
             and family.plays.get("symmetric", 0) < SYMMETRIC_SHARE * random_plays
             and rng.random() < SYMMETRIC_CHANCE):
         settings.mode = "symmetric"
-    if settings.mode == "symmetric" and "layout" not in family.setup:
-        # Nobody chose how this config's sectors meet (a random config turned
-        # symmetric, or the default hub), so roll it; a layout people do play
-        # is its own family and keeps its own.
+    if settings.mode == "symmetric":
         settings.layout = _symmetric_layout(rng)
     seed = _quick_seed(settings, rng, taken)
     return None if seed is None else _node_setup(settings, seed)

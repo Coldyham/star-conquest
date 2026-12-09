@@ -192,11 +192,22 @@ def test_a_symmetric_node_rolls_how_its_sectors_meet():
     assert seen == set(mapgen.SYMMETRIC_LAYOUTS)
 
 
-def test_a_layout_people_play_is_kept():
+def test_every_layout_of_a_config_is_one_family():
+    plays = [_game("a", 1), _game("r", 5, mode="symmetric", layout="ring"),
+             _game("w", 6, mode="symmetric", layout="wheel")]
+    [family] = campaign.families(plays, dt.date(2026, 10, 5))
+    assert family.plays == {"random": 1, "symmetric": 2}
+
+
+def test_a_symmetric_family_deals_every_layout():
+    from starconquest import mapgen
     ring = [_game("r", 5, mode="symmetric", layout="ring")]
-    nodes = [n for n in _graph(games=ring)["nodes"] if n["kind"] == "home"]
-    for node in nodes:   # homes are never "?" nodes, so every one is that family
-        assert node["settings"]["layout"] == "ring"
+    seen = set()
+    for seed in range(10):
+        for node in _graph(games=ring, seed=seed)["nodes"]:
+            if node["kind"] == "home":   # never a "?", so always that family
+                seen.add(node["settings"].get("layout", mapgen.SYMMETRIC_LAYOUTS[0]))
+    assert seen == set(mapgen.SYMMETRIC_LAYOUTS)
 
 
 
