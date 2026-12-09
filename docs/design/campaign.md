@@ -234,6 +234,10 @@ campaign's own deals toward a family's plays (its node seeds are in
 `campaigns`) was measured at 42% and left out, as more machinery than the
 difference warrants.
 
+**The aim: 20% to 50% symmetric.** A week should have a few symmetric nodes
+but fewer than half. 47% is inside it, at the top; whether it holds there is
+open (`open.md`).
+
 ## Node names: lunar craters
 
 A node is named after a crater on the Moon, the way a game's systems are named
