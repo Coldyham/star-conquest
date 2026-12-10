@@ -279,13 +279,16 @@ time. Both are worked out from the same `fold`, never stored:
   scrubber itself always steps by move.
 - **The page's layout follows the width** (`style.css`, `.campaign-layout`).
   On a phone it is one column. From 56rem the chart heads a right-hand column
-  with the moves under it. From 80rem the map is in the middle, with the node
-  card, standings and chart on its left. In both wide layouts the moves column
-  is only as tall as the rest, its list taken out of flow, until Show more.
+  with the moves under it, the two being one story. From 80rem the map is in
+  the middle, with the node card and standings on its left. The week's arrows
+  and the status line head the map's column, since what they say is about the
+  map. In both wide layouts the moves column is only as tall as the rest, its
+  list taken out of flow, until Show more.
 - **The moves read at a glance**: an icon per kind of move (home, claim,
   take, match, fortify) in the mover's colour; every name in its colour (a
-  lighter `playerHue`); every node name a link to `?node=` that selects it in
-  place.
+  lighter `playerHue`); a take or fortification's beaten score (`fold`'s
+  `was`); every node name a link to `?node=` that selects it in place, and
+  in the moves also takes the scrubber to that move.
 - **The replay bar is built once and then updated.** Rebuilding it on each
   step dropped a drag on the scrubber after one move (fixed 2026-12-10).
 - *Not built:* a 3D map with height for score. Height on a projected map

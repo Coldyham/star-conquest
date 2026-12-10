@@ -1245,19 +1245,23 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
 .campaign-page a.player:hover, .campaign-page a.node-link:hover { text-decoration: underline; }
 .campaign-page a.node-link { color: var(--ink); text-decoration: underline dotted; text-underline-offset: 0.2em; }
 .tally-figs .node-link { color: inherit; }
+.campaign-moves .was, .replay-caption .was { color: var(--dim); }
 .feed-more { display: none; margin: 0.75rem 0 0; align-self: flex-start; }
 
-/* One column on a phone. From 56rem the moves take a right-hand column under
- * the territory chart; from 80rem the map sits in the middle, with the node
- * card, standings and chart on its left. In both, the moves column is only as
- * tall as the rest (its contents are taken out of flow, so they don't stretch
- * the row) until Show more lets it run on. */
+/* One column on a phone. From 56rem the territory chart and the moves take a
+ * right-hand column; from 80rem the map sits in the middle, with the node card
+ * and standings on its left. In both, the moves column is only as tall as the
+ * rest (its contents are taken out of flow, so they don't stretch the row)
+ * until Show more lets it run on. */
 @media (min-width: 56rem) {
   main.campaign-page { max-width: 76rem; }
-  .campaign-page .intro-fold .lede, .campaign-page .weeks { max-width: 48rem; }
+  .campaign-page .intro-fold .lede { max-width: 48rem; }
   .campaign-layout {
     display: grid; column-gap: 2rem;
     grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
+    /* The side's row takes any height the right column adds, so the card and
+     * standings stay under the map when the moves run on. */
+    grid-template-rows: auto 1fr;
     grid-template-areas: "map right" "side right";
   }
   .cl-map { grid-area: map; }
@@ -1278,14 +1282,12 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
   main.campaign-page { max-width: 104rem; }
   .campaign-layout {
     grid-template-columns: minmax(18rem, 21rem) minmax(0, 1fr) minmax(18rem, 22rem);
-    grid-template-rows: auto 1fr;
-    grid-template-areas: "side map moves" "terr map moves";
+    grid-template-rows: auto;
+    grid-template-areas: "side map right";
   }
-  .cl-right { display: contents; }
-  .cl-right .campaign-territory { grid-area: terr; align-self: start; margin: 1.25rem 0 0; }
-  .cl-moves { grid-area: moves; min-height: 24rem; }
+  .cl-side { align-self: start; }
   .cl-side .campaign-detail { margin-top: 0; }
-  .cl-side .campaign-detail:empty + .section-title, .cl-right .cl-moves .section-title { margin-top: 0; }
+  .cl-side .campaign-detail:empty + .section-title { margin-top: 0; }
 }
 
 /* -- the privacy notice (privacy.html) ------------------------------------ */

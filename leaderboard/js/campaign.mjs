@@ -117,7 +117,8 @@ function inOrder(scores) {
  *           passage: Map<nodeId, Map<playerKey, {key, name, since}>> (a tie with the holder),
  *           homes: Map<playerKey, nodeId>, captures: [{nodeId, taker, from, turns, lost, at}],
  *           moves: captures, ties and fortifications in order, a tie being
- *             {..., from: the holder, tie: true}, a fortification {..., fortify: true},
+ *             {..., from: the holder, tie: true}, a fortification {..., fortify: true};
+ *             a take and a fortification carry the score they beat, `was: {turns, lost}`,
  *           lostAt: Map<"key|nodeId", ms>, spent: Map<playerKey, moves spent>,
  *           standings: [{key, name, fields, home}]}
  *
@@ -206,7 +207,10 @@ export function fold(graph, scores, { onMove = null } = {}) {
       if (compareScores(score, held) < 0 && spend(key, at)) {
         holders.set(nodeId, { ...entry, since: held.since });
         repass(nodeId, at);
-        moves.push({ nodeId, taker: score.user_name, from: null, turns: score.turns, lost: score.lost, at, fortify: true });
+        moves.push({
+          nodeId, taker: score.user_name, from: null, turns: score.turns, lost: score.lost, at, fortify: true,
+          was: { turns: held.turns, lost: held.lost },
+        });
         onMove?.(moves.at(-1), holders, passage);
       }
       continue;
@@ -238,6 +242,8 @@ export function fold(graph, scores, { onMove = null } = {}) {
     }
     repass(nodeId, at);
     captures.push({ nodeId, taker: score.user_name, from: held ? held.name : null, turns: score.turns, lost: score.lost, at });
+    // A take keeps the score it beat, for the page's moves.
+    if (held) captures.at(-1).was = { turns: held.turns, lost: held.lost };
     moves.push(captures.at(-1));
     onMove?.(captures.at(-1), holders, passage);
   }

@@ -127,27 +127,35 @@ function nodeHref(nodeId) {
 
 /**
  * A node's name linking to `?node=`; a plain click selects it in place, as
- * pressing it on the map does, and brings the map into view.
+ * pressing it on the map does, and brings the map into view. With `at`, the
+ * click also takes the replay to just after that move.
  */
-function nodeLink(nodeId, text = refOf(nodeId)) {
+function nodeLink(nodeId, { text = refOf(nodeId), at = null } = {}) {
   const link = el("a", { class: "node-link", href: nodeHref(nodeId), text });
   link.addEventListener("click", (event) => {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    chooseNode(nodeId, { reveal: true });
+    chooseNode(nodeId, { reveal: true, at });
   });
   return link;
 }
 
-/** Select a node: its ring on the map, its card, and `?node=` in the address. */
-function chooseNode(nodeId, { reveal = false } = {}) {
+/**
+ * Select a node: its ring on the map, its card, and `?node=` in the address;
+ * with `at`, the replay moves there too.
+ */
+function chooseNode(nodeId, { reveal = false, at = null } = {}) {
   if (selected !== nodeId) loreOpen = false;
   selected = nodeId;
   const url = new URL(location.href);
   url.searchParams.set("node", String(nodeId));
   history.replaceState(null, "", url);
-  drawMap();
-  drawDetail();
+  if (at === null) {
+    drawMap();
+    drawDetail();
+  } else {
+    seek(at);
+  }
   if (reveal) revealMap();
 }
 
@@ -277,19 +285,22 @@ function drawStandings() {
         el("span", { class: "swatch", style: `background:${fillFor(row)}`, "aria-hidden": "true" }), row.name]),
       el("span", { class: "tally-figs" }, [
         `${row.fields} ${row.fields === 1 ? "node" : "nodes"} · home `,
-        row.home == null ? "—" : nodeLink(row.home, homeName(row.home)),
+        row.home == null ? "—" : nodeLink(row.home, { text: homeName(row.home) }),
       ]),
     ]))));
 }
 
 function drawFeed() {
-  const moves = [...state.moves].reverse();
+  // Newest first. Move i is frame i (campaign.weekHistory), so its node link
+  // takes the scrubber to i + 1, the map just after it.
+  const moves = state.moves.map((move, i) => [move, i + 1]).reverse();
   clear(feedBox).append(moves.length
-    ? el("ol", { class: "steals campaign-moves" }, moves.map((move) => el("li", { class: "steal" }, [
+    ? el("ol", { class: "steals campaign-moves" }, moves.map(([move, at]) => el("li", { class: "steal" }, [
       moveIcon(move),
       el("div", { class: "move-text" }, [
-        ...moveParts(move),
-        `, ${move.turns} turns · ${move.lost} lost `,
+        ...moveParts(move, { at }),
+        ...scoreParts(move),
+        " ",
         el("span", { class: "when", text: relativeTime(new Date(move.at).toISOString()) }),
       ]),
     ])))
@@ -345,14 +356,22 @@ function moveIcon(move) {
   }, [svg("title", {}, [document.createTextNode(label)]), svg("path", { d })]);
 }
 
-/** One move as a sentence, its players in their colours and its node a link. */
-function moveParts(move) {
+/** One move as a sentence, its players in their colours and its node a link (to move `at`, if given). */
+function moveParts(move, { at = null } = {}) {
   const who = playerLink(move.taker);
-  const where = nodeLink(move.nodeId);
+  const where = nodeLink(move.nodeId, { at });
   if (move.tie) return [who, " matched ", playerLink(move.from), " on ", where, ", passage through it"];
   if (move.fortify) return [who, " fortified ", where];
   if (move.from) return [who, " took ", where, " from ", playerLink(move.from)];
   return [who, " claimed ", where];
+}
+
+/** The move's score, and for a take or a fortification the score it beat. */
+function scoreParts(move) {
+  return [
+    `, ${move.turns} turns · ${move.lost} lost`,
+    move.was ? el("span", { class: "was", text: ` (was ${move.was.turns} turns · ${move.was.lost} lost)` }) : null,
+  ].filter(Boolean);
 }
 
 /**
@@ -532,7 +551,7 @@ function drawReplay() {
   } else {
     const { move } = frames[pos - 1];
     clear(caption).append(`Move ${pos} of ${frames.length} · ${momentLabel(move.at)} · `, ...moveParts(move),
-      ` (${move.turns} turns · ${move.lost} lost)`);
+      ...scoreParts(move));
   }
 }
 
