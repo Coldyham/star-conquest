@@ -2,6 +2,7 @@
 {% set title = "Campaign" %}
 {% set script = "js/campaign-page.mjs" %}
 {% set styles = "/play/css/campaignmap.css" %}
+{% set main_class = "campaign-page" %}
 
 {% block main %}
   <a class="back" href="index.html">← All maps</a>
@@ -35,20 +36,31 @@
       score, you'll need to match it again.
     </p>
   </details>
-  <nav class="weeks" id="weeks"></nav>
   <div id="best" class="campaign-best" hidden></div>
-  <nav id="campaigns" class="campaign-picker" aria-label="This week's campaigns" hidden></nav>
-  <p class="campaign-status" id="status"></p>
-  <div id="map" class="campaign-map loading">Loading…</div>
-  <div id="replay" class="campaign-replay" hidden></div>
-  <div id="detail" class="campaign-detail"></div>
-
-  <h2 class="section-title">Standings</h2>
-  <div id="standings"></div>
-  <div id="territory" class="campaign-territory" hidden></div>
-
-  <h2 class="section-title">Moves</h2>
-  <div id="feed"></div>
+  <div class="campaign-layout">
+    <div class="cl-map">
+      <nav class="weeks" id="weeks"></nav>
+      <nav id="campaigns" class="campaign-picker" aria-label="This week's campaigns" hidden></nav>
+      <p class="campaign-status" id="status"></p>
+      <div id="map" class="campaign-map loading">Loading…</div>
+      <div id="replay" class="campaign-replay" hidden></div>
+    </div>
+    <div class="cl-side">
+      <div id="detail" class="campaign-detail"></div>
+      <h2 class="section-title">Standings</h2>
+      <div id="standings"></div>
+    </div>
+    <div class="cl-right">
+      <div id="territory" class="campaign-territory" hidden></div>
+      <section class="cl-moves" id="moves">
+        <div class="moves-inner">
+          <h2 class="section-title">Moves</h2>
+          <div id="feed" class="feed"></div>
+          <button type="button" id="feed-more" class="btn ghost feed-more" aria-controls="feed" aria-expanded="false">Show more</button>
+        </div>
+      </section>
+    </div>
+  </div>
 {% endblock %}
 
 {% block footer %}Player 1 &nbsp;·&nbsp;

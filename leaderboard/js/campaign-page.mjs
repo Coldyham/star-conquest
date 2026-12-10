@@ -24,6 +24,8 @@ const standingsBox = document.getElementById("standings");
 const feedBox = document.getElementById("feed");
 const replayBox = document.getElementById("replay");
 const territoryBox = document.getElementById("territory");
+const movesBox = document.getElementById("moves");
+const moreButton = document.getElementById("feed-more");
 
 const params = new URLSearchParams(location.search);
 const now = new Date();
@@ -109,6 +111,62 @@ function svg(tag, attrs = {}, children = []) {
 
 /** A player's colour (a holder, a standings row, a territory band), as the map fills their nodes. */
 const fillFor = (holder) => hueFill(holder ? playerHue(holder.name) : null);
+/** The same hue, lighter, for a name or an icon drawn on the page's dark ground. */
+const inkFor = (name) => `hsl(${playerHue(name)} 85% 72%)`;
+
+/** A player's name, in their colour, linking to their page. */
+const playerLink = (name) =>
+  el("a", { class: "player", href: userHref([name]), style: `color:${inkFor(name)}`, text: name });
+
+/** This page with `node` selected, keeping the week and campaign. */
+function nodeHref(nodeId) {
+  const url = new URL(location.href);
+  url.searchParams.set("node", String(nodeId));
+  return `${url.pathname}${url.search}`;
+}
+
+/**
+ * A node's name linking to `?node=`; a plain click selects it in place, as
+ * pressing it on the map does, and brings the map into view. With `at`, the
+ * click also takes the replay to just after that move.
+ */
+function nodeLink(nodeId, { text = refOf(nodeId), at = null } = {}) {
+  const link = el("a", { class: "node-link", href: nodeHref(nodeId), text });
+  link.addEventListener("click", (event) => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    chooseNode(nodeId, { reveal: true, at });
+  });
+  return link;
+}
+
+/**
+ * Select a node: its ring on the map, its card, and `?node=` in the address;
+ * with `at`, the replay moves there too.
+ */
+function chooseNode(nodeId, { reveal = false, at = null } = {}) {
+  if (selected !== nodeId) loreOpen = false;
+  selected = nodeId;
+  const url = new URL(location.href);
+  url.searchParams.set("node", String(nodeId));
+  history.replaceState(null, "", url);
+  if (at === null) {
+    drawMap();
+    drawDetail();
+  } else {
+    seek(at);
+  }
+  if (reveal) revealMap();
+}
+
+/** Scroll the map into view unless most of it is on screen already. */
+function revealMap() {
+  const box = mapBox.getBoundingClientRect();
+  const seen = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0);
+  if (seen >= Math.min(box.height, innerHeight) * 0.6) return;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  mapBox.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+}
 
 function drawMap() {
   mapBox.classList.remove("loading");
@@ -130,13 +188,7 @@ function drawMap() {
       aria: `${node.name ? `${node.name}, ${node.kind === "home" ? "home" : "node"}` : nodeTitle(node)}, ${label} systems, ${who}`,
     };
   });
-  const choose = (id) => {
-    if (selected !== id) loreOpen = false;
-    selected = id;
-    drawMap();
-    drawDetail();
-  };
-  drawCampaignMap(mapBox, { nodes, lanes: graph.lanes }, { onPress: choose, label: "This week's campaign map" });
+  drawCampaignMap(mapBox, { nodes, lanes: graph.lanes }, { onPress: chooseNode, label: "This week's campaign map" });
 }
 
 /** Why `me` can or can't move on the selected node, and when, in a line or two. */
@@ -176,14 +228,14 @@ async function drawDetail() {
     ...heading(node, title),
     el("p", { text: node.mystery ? "Mystery map — settings randomised" : challengeSummary(setup) }),
     el("p", {}, holder
-      ? [live() ? "Held by " : "Then held by ", el("a", { href: userHref([holder.name]), text: holder.name }),
+      ? [live() ? "Held by " : "Then held by ", playerLink(holder.name),
         ` — ${holder.turns} turns · ${holder.lost} lost`]
       : [live()
         ? node.kind === "home" ? "Unclaimed home — win it to join." : "Unclaimed."
         : "Unclaimed then."]),
     ...(passersNow(node.id).length ? [el("p", {}, [
       "Matched by ",
-      ...passersNow(node.id).flatMap((p, i) => [i ? ", " : "", el("a", { href: userHref([p.name]), text: p.name })]),
+      ...passersNow(node.id).flatMap((p, i) => [i ? ", " : "", playerLink(p.name)]),
       " — a tie leaves it theirs, but lets the matcher move on from it.",
     ])] : []),
     ...attemptNote(node),
@@ -231,26 +283,95 @@ function drawStandings() {
     el("div", { class: "tally-row" }, [
       el("a", { class: "tally-name", href: userHref([row.name]) }, [
         el("span", { class: "swatch", style: `background:${fillFor(row)}`, "aria-hidden": "true" }), row.name]),
-      el("span", { class: "tally-figs", text: `${row.fields} ${row.fields === 1 ? "node" : "nodes"} · home ${row.home == null ? "—" : homeName(row.home)}` }),
+      el("span", { class: "tally-figs" }, [
+        `${row.fields} ${row.fields === 1 ? "node" : "nodes"} · home `,
+        row.home == null ? "—" : nodeLink(row.home, { text: homeName(row.home) }),
+      ]),
     ]))));
 }
 
 function drawFeed() {
-  const moves = [...state.moves].reverse();
+  // Newest first. Move i is frame i (campaign.weekHistory), so its node link
+  // takes the scrubber to i + 1, the map just after it.
+  const moves = state.moves.map((move, i) => [move, i + 1]).reverse();
   clear(feedBox).append(moves.length
-    ? el("ol", { class: "steals" }, moves.map((move) => el("li", { class: "steal" }, [
-      el("a", { href: userHref([move.taker]), text: move.taker }),
-      move.tie
-        ? [" matched ", el("a", { href: userHref([move.from]), text: move.from }), ` on ${refOf(move.nodeId)}, passage through it`]
-        : move.fortify
-          ? ` fortified ${refOf(move.nodeId)}`
-          : move.from
-          ? [` took ${refOf(move.nodeId)} from `, el("a", { href: userHref([move.from]), text: move.from })]
-          : ` claimed ${refOf(move.nodeId)}`,
-      `, ${move.turns} turns · ${move.lost} lost `,
-      el("span", { class: "when", text: relativeTime(new Date(move.at).toISOString()) }),
-    ].flat())))
+    ? el("ol", { class: "steals campaign-moves" }, moves.map(([move, at]) => el("li", { class: "steal" }, [
+      moveIcon(move),
+      el("div", { class: "move-text" }, [
+        ...moveParts(move, { at }),
+        ...scoreParts(move),
+        " ",
+        el("span", { class: "when", text: relativeTime(new Date(move.at).toISOString()) }),
+      ]),
+    ])))
     : el("p", { class: "empty", text: current ? "No moves yet this week." : "Nobody moved that week." }));
+  fitFeed();
+}
+
+/**
+ * Past the height of the rest of the page, the moves column is cut short with
+ * a Show more; only the wide layouts cap it (style.css), so elsewhere nothing
+ * overflows and the button stays out of sight.
+ */
+function fitFeed() {
+  if (movesBox.classList.contains("open")) return;
+  movesBox.classList.toggle("overflows", feedBox.scrollHeight > feedBox.clientHeight + 1);
+}
+
+function toggleFeed() {
+  const open = !movesBox.classList.contains("open");
+  movesBox.classList.toggle("open", open);
+  moreButton.textContent = open ? "Show less" : "Show more";
+  moreButton.setAttribute("aria-expanded", String(open));
+  if (open) return;
+  fitFeed();
+  if (movesBox.getBoundingClientRect().top < 0) movesBox.scrollIntoView({ block: "start" });
+}
+
+/** What kind of move it was, for its icon: home, claim, take, match or fortify. */
+function moveKind(move) {
+  if (move.tie) return "match";
+  if (move.fortify) return "fortify";
+  if (move.from) return "take";
+  return nodeOf(move.nodeId).kind === "home" ? "home" : "claim";
+}
+
+// 16-unit line drawings, stroked in the mover's colour.
+const MOVE_ICONS = {
+  home: { label: "Claimed a home", d: "M2.5 8 8 3l5.5 5M4 6.75V13.5h8V6.75M6.8 13.5V10.5h2.4v3" },
+  claim: { label: "Claimed a node", d: "M4 14V2.5M4 3h8.5l-2.25 2.75L12.5 8.5H4" },
+  take: {
+    label: "Took a node",
+    d: "M2.5 2.5 10 10M8 12l4-4M10 10l3.5 3.5M13.5 2.5 6 10M4 8l4 4M6 10l-3.5 3.5",
+  },
+  match: { label: "Matched the holder", d: "M3.5 6h9M3.5 10h9" },
+  fortify: { label: "Bettered their own score", d: "M3 14V2.5h2.5v2.25h1.5V2.5h2v2.25h1.5V2.5H13V14zM6.5 14v-3.5h3V14" },
+};
+
+function moveIcon(move) {
+  const { label, d } = MOVE_ICONS[moveKind(move)];
+  return svg("svg", {
+    class: "move-icon", viewBox: "0 0 16 16", width: "20", height: "20", role: "img", "aria-label": label,
+    style: `color:${inkFor(move.taker)}`,
+  }, [svg("title", {}, [document.createTextNode(label)]), svg("path", { d })]);
+}
+
+/** One move as a sentence, its players in their colours and its node a link (to move `at`, if given). */
+function moveParts(move, { at = null } = {}) {
+  const who = playerLink(move.taker);
+  const where = nodeLink(move.nodeId, { at });
+  if (move.tie) return [who, " matched ", playerLink(move.from), " on ", where, ", passage through it"];
+  if (move.fortify) return [who, " fortified ", where];
+  if (move.from) return [who, " took ", where, " from ", playerLink(move.from)];
+  return [who, " claimed ", where];
+}
+
+/** The move's score, and for a take or a fortification the score it beat. */
+function scoreParts(move) {
+  return [
+    `, ${move.turns} turns · ${move.lost} lost`,
+    move.was ? el("span", { class: "was", text: ` (was ${move.was.turns} · ${move.was.lost})` }) : null,
+  ].filter(Boolean);
 }
 
 /**
@@ -346,15 +467,6 @@ const refOf = (nodeId) => nodeRef(nodeOf(nodeId));
 const homeName = (nodeId) => nodeOf(nodeId).name ?? String(nodeId);
 const momentLabel = (ms) => new Date(ms).toLocaleString(undefined,
   { weekday: "short", hour: "2-digit", minute: "2-digit" });
-/** One move in a sentence, for the replay's caption. */
-const moveText = (move) => {
-  const score = `(${move.turns} turns · ${move.lost} lost)`;
-  if (move.tie) return `${move.taker} matched ${move.from} on ${refOf(move.nodeId)} ${score}: passage through it`;
-  if (move.fortify) return `${move.taker} fortified ${refOf(move.nodeId)} ${score}`;
-  return move.from
-    ? `${move.taker} took ${refOf(move.nodeId)} from ${move.from} ${score}`
-    : `${move.taker} claimed ${refOf(move.nodeId)} ${score}`;
-};
 
 /** The week's first and last instants on the chart: Monday to now, or to the close. */
 function span() {
@@ -388,43 +500,60 @@ function play() {
   seek(pos, { keepPlaying: true });
 }
 
+/**
+ * The replay bar's controls, made once and only updated after: rebuilding the
+ * scrubber while it is dragged would drop the drag after one step.
+ */
+let bar = null;
+function replayBar() {
+  if (bar) return bar;
+  const step = (label, text, to) => {
+    const button = el("button", { class: "btn", type: "button", "aria-label": label, title: label, text });
+    button.addEventListener("click", () => seek(to()));
+    return button;
+  };
+  const toggle = el("button", { class: "btn", type: "button" });
+  toggle.addEventListener("click", play);
+  const scrub = el("input", { type: "range", min: "0", step: "1", "aria-label": "Move" });
+  scrub.addEventListener("input", () => seek(Number(scrub.value)));
+  bar = {
+    start: step("Back to the start", "⏮", () => 0),
+    back: step("Previous move", "‹", () => pos - 1),
+    toggle,
+    next: step("Next move", "›", () => pos + 1),
+    now: step("Now", "⏭", () => frames.length),
+    scrub,
+    caption: el("p", { class: "replay-caption", "aria-live": "polite" }),
+  };
+  replayBox.append(
+    el("div", { class: "replay-controls" }, [bar.start, bar.back, toggle, bar.next, bar.now, scrub]),
+    bar.caption,
+  );
+  return bar;
+}
+
 /** The replay bar under the map: play, step, a scrubber and what just happened. */
 function drawReplay() {
   replayBox.hidden = !frames.length;
   if (!frames.length) return;
-  const step = (label, text, to, disabled) => {
-    const button = el("button", { class: "btn", type: "button", "aria-label": label, text });
-    button.disabled = disabled;
-    button.addEventListener("click", () => seek(to));
-    return button;
-  };
-  const toggle = el("button", {
-    class: "btn", type: "button", "aria-label": playing ? "Pause" : "Replay the week", text: playing ? "❚❚" : "▶",
-  });
-  toggle.addEventListener("click", play);
-  const scrub = el("input", {
-    type: "range", min: "0", max: String(frames.length), step: "1", value: String(pos),
-    "aria-label": "Move", "aria-valuetext": live() ? "Now" : `Move ${pos} of ${frames.length}`,
-  });
-  scrub.addEventListener("input", () => seek(Number(scrub.value)));
-  let caption;
-  if (live()) {
-    caption = `Now · ${frames.length} ${frames.length === 1 ? "move" : "moves"} this week. Press ▶ to replay them.`;
-  } else if (!pos) {
-    caption = `Before the first move · Move 0 of ${frames.length}`;
+  const { start, back, toggle, next, now, scrub, caption } = replayBar();
+  start.disabled = back.disabled = !pos;
+  next.disabled = now.disabled = live();
+  toggle.textContent = playing ? "❚❚" : "▶";
+  toggle.setAttribute("aria-label", playing ? "Pause" : "Replay the week");
+  toggle.title = playing ? "Pause" : "Replay the week, move by move";
+  scrub.max = String(frames.length);
+  if (Number(scrub.value) !== pos) scrub.value = String(pos);
+  scrub.setAttribute("aria-valuetext", live() ? "Now" : `Move ${pos} of ${frames.length}`);
+  // Every step, "now" included, says which move it shows: "now" is only the
+  // last move, marked as the one moment the page is live.
+  if (!pos) {
+    clear(caption).append(`Before the first move · Move 0 of ${frames.length}`);
   } else {
     const { move } = frames[pos - 1];
-    caption = `Move ${pos} of ${frames.length} · ${momentLabel(move.at)} · ${moveText(move)}`;
+    clear(caption).append(`${live() ? "Now · " : ""}Move ${pos} of ${frames.length} · ${momentLabel(move.at)} · `,
+      ...moveParts(move), ...scoreParts(move));
   }
-  clear(replayBox).append(
-    el("div", { class: "replay-controls" }, [
-      step("Back to the start", "⏮", 0, !pos), step("Previous move", "‹", pos - 1, !pos),
-      toggle,
-      step("Next move", "›", pos + 1, live()), step("Now", "⏭", frames.length, live()),
-      scrub,
-    ]),
-    el("p", { class: "replay-caption", "aria-live": "polite", text: caption }),
-  );
 }
 
 /** The latest frame at or before `ms`: what the map showed then. */
@@ -649,6 +778,8 @@ async function fetchWeek() {
 async function load() {
   mountNav();
   foldIntro();
+  moreButton.addEventListener("click", toggleFeed);
+  new ResizeObserver(fitFeed).observe(feedBox);
   drawWeeks();
   if (!configured()) {
     showError(mapBox, "This leaderboard isn't connected to its database yet — see leaderboard/README.md.");

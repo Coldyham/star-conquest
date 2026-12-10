@@ -1234,6 +1234,62 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
 .campaign-detail .timer, .campaign-note .timer { color: var(--gold); }
 .campaign-detail .map-actions { margin-top: 0.6rem; }
 
+/* The moves: an icon for the kind of move in the mover's colour, then the
+ * sentence, its players in their colours and its node a link (campaign-page.mjs). */
+.campaign-moves .steal { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: 0.6rem; align-items: start; }
+.move-icon {
+  display: block; width: 1.25rem; height: 1.25rem; margin-top: 0.05em;
+  fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round;
+}
+.campaign-page a.player { text-decoration: none; }
+.campaign-page a.player:hover, .campaign-page a.node-link:hover { text-decoration: underline; }
+.campaign-page a.node-link { color: var(--ink); text-decoration: underline dotted; text-underline-offset: 0.2em; }
+.tally-figs .node-link { color: inherit; }
+.campaign-moves .was, .replay-caption .was { color: var(--dim); }
+.feed-more { display: none; margin: 0.75rem 0 0; align-self: flex-start; }
+
+/* One column on a phone. From 56rem the territory chart and the moves take a
+ * right-hand column; from 80rem the map sits in the middle, with the node card
+ * and standings on its left. In both, the moves column is only as tall as the
+ * rest (its contents are taken out of flow, so they don't stretch the row)
+ * until Show more lets it run on. */
+@media (min-width: 56rem) {
+  main.campaign-page { max-width: 76rem; }
+  .campaign-page .intro-fold .lede { max-width: 48rem; }
+  .campaign-layout {
+    display: grid; column-gap: 2rem;
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
+    /* The side's row takes any height the right column adds, so the card and
+     * standings stay under the map when the moves run on. */
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "map right" "side right";
+  }
+  .cl-map { grid-area: map; }
+  .cl-side { grid-area: side; }
+  .cl-right { grid-area: right; display: flex; flex-direction: column; }
+  .cl-right .campaign-territory { margin: 0; }
+  .cl-right .cl-moves .section-title { margin-top: 1.5rem; }
+  .cl-right .campaign-territory[hidden] + .cl-moves .section-title { margin-top: 0; }
+  .cl-moves { position: relative; flex: 1 0 24rem; }
+  .moves-inner { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  .cl-moves .feed { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .cl-moves.overflows:not(.open) .feed { mask-image: linear-gradient(#000 calc(100% - 3rem), transparent); }
+  .cl-moves.open .moves-inner { position: static; }
+  .cl-moves.open .feed { overflow: visible; }
+  .cl-moves.overflows .feed-more, .cl-moves.open .feed-more { display: inline-block; }
+}
+@media (min-width: 80rem) {
+  main.campaign-page { max-width: 104rem; }
+  .campaign-layout {
+    grid-template-columns: minmax(18rem, 21rem) minmax(0, 1fr) minmax(18rem, 22rem);
+    grid-template-rows: auto;
+    grid-template-areas: "side map right";
+  }
+  .cl-side { align-self: start; }
+  .cl-side .campaign-detail { margin-top: 0; }
+  .cl-side .campaign-detail:empty + .section-title { margin-top: 0; }
+}
+
 /* -- the privacy notice (privacy.html) ------------------------------------ */
 .notice p, .notice ul { margin: 0 0 1rem; }
 .notice ul { padding-left: 1.25rem; }
