@@ -370,7 +370,7 @@ function moveParts(move, { at = null } = {}) {
 function scoreParts(move) {
   return [
     `, ${move.turns} turns · ${move.lost} lost`,
-    move.was ? el("span", { class: "was", text: ` (was ${move.was.turns} turns · ${move.was.lost} lost)` }) : null,
+    move.was ? el("span", { class: "was", text: ` (was ${move.was.turns} · ${move.was.lost})` }) : null,
   ].filter(Boolean);
 }
 
@@ -508,7 +508,7 @@ let bar = null;
 function replayBar() {
   if (bar) return bar;
   const step = (label, text, to) => {
-    const button = el("button", { class: "btn", type: "button", "aria-label": label, text });
+    const button = el("button", { class: "btn", type: "button", "aria-label": label, title: label, text });
     button.addEventListener("click", () => seek(to()));
     return button;
   };
@@ -541,17 +541,18 @@ function drawReplay() {
   next.disabled = now.disabled = live();
   toggle.textContent = playing ? "❚❚" : "▶";
   toggle.setAttribute("aria-label", playing ? "Pause" : "Replay the week");
+  toggle.title = playing ? "Pause" : "Replay the week, move by move";
   scrub.max = String(frames.length);
   if (Number(scrub.value) !== pos) scrub.value = String(pos);
   scrub.setAttribute("aria-valuetext", live() ? "Now" : `Move ${pos} of ${frames.length}`);
-  if (live()) {
-    clear(caption).append(`Now · ${frames.length} ${frames.length === 1 ? "move" : "moves"} this week. Press ▶ to replay them.`);
-  } else if (!pos) {
+  // Every step, "now" included, says which move it shows: "now" is only the
+  // last move, marked as the one moment the page is live.
+  if (!pos) {
     clear(caption).append(`Before the first move · Move 0 of ${frames.length}`);
   } else {
     const { move } = frames[pos - 1];
-    clear(caption).append(`Move ${pos} of ${frames.length} · ${momentLabel(move.at)} · `, ...moveParts(move),
-      ...scoreParts(move));
+    clear(caption).append(`${live() ? "Now · " : ""}Move ${pos} of ${frames.length} · ${momentLabel(move.at)} · `,
+      ...moveParts(move), ...scoreParts(move));
   }
 }
 

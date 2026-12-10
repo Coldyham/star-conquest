@@ -263,8 +263,9 @@ time. Both are worked out from the same `fold`, never stored:
   is the live map, so the replay can't disagree with it.
 - **"Now" is the end of the scrubber, and only there is the page live**: the
   cyan "you can attempt" rings and the attempt note appear only at "now". A
-  past frame shows who held what then, rings the node that move changed in
-  gold, and captions the move.
+  past frame shows who held what then and rings the node that move changed in
+  gold. Every frame, "now" included, captions its move, so the caption under
+  the map reads the same at every step.
 - **The chart counts field nodes, not homes** (`campaign.fieldCounts`), as the
   standings do, since field nodes win the week. It is out of the whole field,
   so the empty space above the bands is what's still unclaimed. Bands follow
