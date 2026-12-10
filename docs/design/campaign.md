@@ -251,8 +251,8 @@ Like a star's name, it is flavour: a node is keyed by its `id` everywhere, and
 ## The week's replay
 
 The campaign page can play the week back. Under the map are a scrubber and
-play/step buttons, and under the standings is a stacked chart of field nodes
-held over time. Both are worked out from the same `fold`, never stored:
+play/step buttons, and beside it is a stacked chart of field nodes held over
+time. Both are worked out from the same `fold`, never stored:
 
 - **One frame per move** (`campaign.weekHistory`): `fold`'s `onMove` hook
   snapshots `holders` after each move. `fold` replaces a holder's entry
@@ -277,6 +277,17 @@ held over time. Both are worked out from the same `fold`, never stored:
   a busy evening a short staircase. Moves gives every move one even step, the
   same steps as the scrubber, so a flurry can be read move by move. The
   scrubber itself always steps by move.
+- **The page's layout follows the width** (`style.css`, `.campaign-layout`).
+  On a phone it is one column. From 56rem the chart heads a right-hand column
+  with the moves under it. From 80rem the map is in the middle, with the node
+  card, standings and chart on its left. In both wide layouts the moves column
+  is only as tall as the rest, its list taken out of flow, until Show more.
+- **The moves read at a glance**: an icon per kind of move (home, claim,
+  take, match, fortify) in the mover's colour; every name in its colour (a
+  lighter `playerHue`); every node name a link to `?node=` that selects it in
+  place.
+- **The replay bar is built once and then updated.** Rebuilding it on each
+  step dropped a drag on the scrubber after one move (fixed 2026-12-10).
 - *Not built:* a 3D map with height for score. Height on a projected map
   can't be read against a baseline, nodes hide one another, and the score that
   holds a node is already in its panel. Time is what the week was missing.
