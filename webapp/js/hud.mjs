@@ -347,6 +347,10 @@ export class Hud {
   footer(view) {
     const nav = this.$("footer");
     if (view.history) {
+      // History's scrubber has no "more" button, so an open list closes
+      // here or nothing could close it.
+      this.moreOpen = false;
+      this.$("more").hidden = true;
       this.scrubber(nav, view);
       return;
     }
