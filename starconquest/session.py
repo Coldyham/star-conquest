@@ -810,7 +810,7 @@ class Session:
         assert self.settings is not None and self.log is not None and self.seed is not None
         if name == "toggle_play":
             app.apply_toggle_play(ui)
-        elif name == "toggle_autoplay":
+        elif name == "toggle_autoplay" and ui.can_autoplay(state):
             ui.autoplay = not ui.autoplay
             ui.playing = False
             ui.reset_selection()

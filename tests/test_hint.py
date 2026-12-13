@@ -274,3 +274,23 @@ def test_the_log_keeps_a_hint_only_on_the_branch_that_saw_it():
     assert log.hinted_from is None
 
 
+
+
+def test_ironman_takes_away_the_hint_and_autoplay_until_the_game_is_decided():
+    """With History and Undo gone the footer shifts, so ironman drops Autoplay
+    (button and A key) and the Hint too; Play stays, and taking control back
+    from an autoplay start always does."""
+    from starconquest import play
+    state, ui, _ = _game()
+    names = lambda: {spec[0] for spec in hud.footer(state, ui)}
+    assert ui.can_autoplay(state) and "autoplay_button_rect" in names()
+    ui.ironman = True
+    assert not ui.can_hint(state) and not ui.can_autoplay(state)
+    assert "autoplay_button_rect" not in names() and "hint_button_rect" not in names()
+    assert "play_pause_rect" in names()
+    assert play.press_key(state, ui, "a", False) is None
+    ui.autoplay = True
+    assert ui.can_autoplay(state) and play.press_key(state, ui, "a", False) == "toggle_autoplay"
+    ui.autoplay = False
+    state.winner = 2
+    assert ui.can_autoplay(state)

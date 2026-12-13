@@ -292,6 +292,13 @@ footer button and main's `toggle_history` both ask. A spectator who has been
 knocked out still can't open History, or they could rewind and play on; once
 the game has a winner, *History & coach* on the win overlay is offered as usual.
 
+While the game is undecided it also takes away *Autoplay* (`Ui.can_autoplay`:
+the footer button, the A key and the session's `toggle_autoplay`) and the
+*Hint* (`Ui.can_hint`), since 2026-12-13. An ironman game is the player's own
+play, and with History and Undo gone the footer packs differently, which put
+Autoplay under the thumb that reached for something else. *Play* stays, and
+*Take control* is always offered, so a game begun in autoplay can be claimed.
+
 *Undo* (U, the footer) is History's *Rewind to here* on the turn before, in one
 press and with no confirm (`main.apply_rewind` on `turn_count - 1`). It is a
 rewind, so `Ui.can_undo` asks `can_review` first (ironman hides it with

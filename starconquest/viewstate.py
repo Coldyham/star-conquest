@@ -336,8 +336,9 @@ class Ui:
     challenge_target: tuple[int, int] | None = None
     challenge_by: str = ""
     # Ironman mode (`webstore.ironman`), stamped by `main.new_ui` when the match
-    # starts so neither render nor input reads the store once a frame. It only
-    # takes History away while the game is undecided — see `can_review`.
+    # starts so neither render nor input reads the store once a frame. While the
+    # game is undecided it takes History and Undo away (`can_review`), and
+    # Autoplay (`can_autoplay`) and the Hint (`can_hint`) with them.
     ironman: bool = False
     # The day this match's setup is the daily challenge of ("2026-10-28"), or
     # blank. Stamped by `main.new_ui` from `daily.daily_of`: a daily plays
@@ -633,6 +634,20 @@ class Ui:
         """
         return state.turn > 0 and not (self.ironman and state.winner is None)
 
+    def can_autoplay(self, state: GameState) -> bool:
+        """Is Autoplay (A) offered: handing our seat to the AI?
+
+        Not in a shared match (its turns advance when the last seat submits, so
+        there is no clock for it to run), and not under ironman while the game
+        is undecided: an ironman game is the player's own play, and with History
+        and Undo gone the footer shifts until Autoplay sits under a thumb meant
+        for something else. Taking control back is always offered, so a game
+        that started in autoplay can still be claimed.
+        """
+        if self.autoplay:
+            return True
+        return not self.in_pbp and not (self.ironman and state.winner is None)
+
     def can_undo(self, state: GameState) -> bool:
         """Is Undo (U) available: rewinding the live game one turn?
 
@@ -736,8 +751,9 @@ class Ui:
         """Is the Hint control offered? Only on our own live turn: not in a shared
         match (a bot's advice against friends), not while reviewing, under
         autoplay or spectating, and not once the game is decided or we are out.
-        Not in a run's game either: a run is a test of the player's own play."""
-        return (not self.in_pbp and not self.run_id and not self.history and not self.autoplay
+        Not under ironman (a run's game plays it) either: that is a test of the
+        player's own play."""
+        return (not self.in_pbp and not self.ironman and not self.run_id and not self.history and not self.autoplay
                 and not self.watched and state.winner is None
                 and self.human_id in state.players and self.human_id != 0
                 and not state.is_defeated(self.human_id))
