@@ -401,8 +401,8 @@ class Ui:
     stage_graph: dict | None = None
     stage_next: int | None = None
     # The run this match is the undecided game of (`run.Run.id`), or blank. Set
-    # by `main.run_ui` only on the run's own game: a Retry or fork of it is free
-    # play. A run game plays ironman and offers no Hint, and its Next stage
+    # by `main.run_ui` only on the run's own game: a fork of it is free play,
+    # and a Retry gives it up as a loss (`app.give_up_run`). A run game plays ironman and offers no Hint, and its Next stage
     # follows this game's score alone. `run_note` is the overlay's line once
     # `main.record_run_step` has judged the game (blank before), `run_ok` its
     # colour. `run_at`/`run_total` are the stage's place in the run ("3/8").
@@ -681,9 +681,12 @@ class Ui:
         """Whether live play offers Retry (T): restarting this match from turn 0.
 
         Not in a shared match, whose log is the table's record and is decided
-        once (`pbp.settled_turn`), not one seat's to start over.
+        once (`pbp.settled_turn`), not one seat's to start over. In a run's
+        undecided game it gives the game up, at the cost of a life
+        (`app.give_up_run`, after `hud.confirm_give_up`); once the run has
+        judged it, the overlay's Try again is the way back instead.
         """
-        return not self.in_pbp
+        return not self.in_pbp and not (self.run_id and self.run_note)
 
     @property
     def spectating(self) -> bool:

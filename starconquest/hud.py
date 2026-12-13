@@ -931,6 +931,18 @@ def confirm_hint(ui: Ui, advisor: str) -> tuple[str, str, str]:
             "Show hint")
 
 
+def confirm_give_up(ui: Ui) -> tuple[str, str, str]:
+    """The ask before Retry in a run's undecided game, which gives the game up
+    as lost: title, body and the confirm button's word. ``ui.run_lives`` is the
+    lives as the game began, 0 where the run doesn't count them (one life)."""
+    if ui.run_lives > 1:
+        left = ui.run_lives - 1
+        return ("Give up this game?",
+                f"It counts as a loss and costs a life ({left} left), then this stage starts again.",
+                "Give up")
+    return "Give up this game?", "It counts as a loss, and this is the run's last life: the run ends.", "Give up"
+
+
 def confirm_quit() -> tuple[str, str, str]:
     """The ask before quitting: title, body (none) and the confirm button's word."""
     return "Quit Star Conquest?", "", "Quit"

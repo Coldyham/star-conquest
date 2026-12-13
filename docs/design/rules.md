@@ -658,7 +658,8 @@ Reasons: `docs/design/gauntlet.md`.
   or fork is free play; its decided overlay offers Try again (a new step) or
   the run's graph where it may go more than one way (`app.run_graph`; a tap
   picks, Next stage plays the pick, `run.way_on` the default), else Choose a
-  stage, never a free-play Retry. That game plays ironman with no Hint, and its Next
+  stage, never a free-play Retry; Retry while it is undecided gives it up as lost, after asking
+  (`app.give_up_run`). That game plays ironman with no Hint, and its Next
   stage reads this game's score alone. Continue resumes the step's log (kept
   in `webstore` too, `run.keep_log`), never a fresh copy, and a log that can't
   be loaded ends the run. A run adds nothing to `Settings` or the log, and run

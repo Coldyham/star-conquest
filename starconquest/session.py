@@ -858,9 +858,29 @@ class Session:
             self.seed += 1
             self.state, self.ui, self.log = app.start_game(self.settings, self.seed, app.carry_autoplay(ui))
             return self._whole()
-        elif name == "retry" and not (ui.run_id and ui.run_note):
-            # Not on a run's decided game: a fresh game the run wouldn't record.
+        elif name == "retry" and ui.can_retry and ui.run_id:
+            # A run's undecided game: Retry gives it up, at the cost of a life,
+            # rather than leaving the run for free play. Asked first.
+            title, body, confirm = hud.confirm_give_up(ui)
+            return {"fresh": False, "view": self._view(),
+                    "modal": {"kind": "give_up", "title": title, "body": body, "confirm": confirm,
+                              "tone": "red", "then": "run_give_up"}}
+        elif name == "retry" and ui.can_retry:
             return self._fork(0)
+        elif name == "run_give_up" and ui.can_retry and ui.run_id:
+            stage, done = ui.run_stage, app.give_up_run(state, ui, self.log)
+            if done is None:
+                return self._fork(0)     # no longer the run's game: a free-play retry
+            if (done.status == gauntlet_run.ACTIVE and stage is not None
+                    and self._open_run(fresh=False, reopen=False, pick=stage)):
+                self.opened = None
+                return self._whole()
+            # The run is over (that was its last life), or the stage can't be
+            # played again: to the gauntlet list, which says how the run ended.
+            self.state = self.ui = self.log = None
+            self.history = self.live_fog = None
+            setupmenu.reopen_gauntlets(self.menu, self._settings(), self._say)
+            return {"menu": self._menu()}
         elif name == "quit":
             title, body, confirm = hud.confirm_quit()
             return {"fresh": False, "view": self._view(),

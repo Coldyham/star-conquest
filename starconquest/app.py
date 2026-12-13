@@ -285,6 +285,21 @@ def record_run_step(state: GameState, ui: Ui, log: GameLog) -> None:
 
 
 
+def give_up_run(state: GameState, ui: Ui, log: GameLog) -> gauntlet_run.Run | None:
+    """Retry in a run's undecided game: write it as lost (`gauntlet_run.finish`),
+    which costs a life and ends the run on its last. The run as it then stands,
+    or None when this game is not the run's own any more (then a Retry is a
+    free-play one)."""
+    r = gauntlet_run.active()
+    if log.path is None or r is None or r.id != ui.run_id or ui.run_note:
+        return None
+    g = gauntlet.find(gauntlet.every(), r.gauntlet_id)
+    if g is None:
+        return None
+    return gauntlet_run.finish(ui.run_id, log.path.name, gauntlet_run.LOST, state.turn,
+                               state.players[ui.human_id].ships_lost, g)
+
+
 # How the overlay's graph says how the game just played went.
 _PLAYED = {gauntlet_run.MET: "✓ won", gauntlet_run.MISSED: "target missed", gauntlet_run.LOST: "lost",
            gauntlet_run.VOID: "not by hand"}
