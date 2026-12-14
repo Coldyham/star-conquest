@@ -330,6 +330,10 @@ proved or likely, to `puzzle_pars`. The game tells only a player whose result ma
 beats it ([`daily.md`](daily.md), "The puzzle's par"). Every other map stays as decided
 here.
 
+Stars on the puzzle (proposed 2026-11-06, [`daily.md`](daily.md), "Stars after the day")
+would make a day's par public once the day has ended: its turns, ships lost and status,
+never its line.
+
 ## evolved as a candidate (2026-11-02)
 
 **What prompted it.** On the puzzle daily of 2026-11-01 (`e60a6d946d4a010b`: 6
@@ -694,6 +698,26 @@ boards per layer, which rules widen slightly. It stays an option, off by default
 a day ahead, before anyone plays, and a better line found later from people's games stays a
 reading here; it is never stored over the day's par, so a player's *Par!* or gold calendar day
 is never taken back.
+
+## When the first pass does not finish (2026-12-14)
+
+**Four stored pars were the beam alone.** On 11-08, 11-21, 11-29 and 12-06 the first pass
+(K = 1..3, turn-first) used up its budget, and `par_best` stopped there. The opening search and
+local search sat after that stop, so they ran only on days the first pass finished, and never on
+the days that needed them most. Each of the four stored the 90-second beam (`exact_up_to` 0), and
+people beat three of them by 4 to 7 turns (11-21: par 28/19, best person 21/13). Each such day
+cost the worker about half an hour: the beam, then the pass's 1,800 s. The job's 300-minute
+timeout has room for more, since its longest run was about three hours.
+
+**Local search could not have reached 11-21 anyway.** Its horizon was `min(best + 3, 20)` turns,
+so no line of 21 turns or more could be found.
+
+**Both fixed.** `par_best` now runs the opening search and then local search when the first pass
+does not finish. The answer then rests on them alone, still `exact_up_to` 0. The local horizon
+is `best + 3`, up to `--max-turns`. On 11-21, local search from the beam's line (28/18) with a
+31-turn horizon found **24/10** in 150 s. That is still 3 turns short of the people, whose own
+lines trim to 21/13 ("Human lines"). The opening search on 11-21 has not been run yet. Stored
+pars stay as they are (a live day's par never changes), so this helps days from now on.
 
 ## Next, if it goes further
 

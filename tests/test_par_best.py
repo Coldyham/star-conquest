@@ -143,3 +143,14 @@ def test_the_opening_and_local_stages_run_once_and_resume(tmp_path):
     assert rows[-1]["turn"] <= rows[0]["turn"]
     par_best.main(argv)
     assert ledger.read_text() == first
+
+
+def test_a_first_pass_that_does_not_finish_still_gets_the_opening_and_local_stages(tmp_path):
+    setup = _setup_file(tmp_path)
+    par_best.main(["--daily", str(setup), "--width", "6", "--beam-budget", "1", "--start-k", "2", "--max-k", "2",
+                   "--levels", "coarse", "--proof-budget", "0", "--k-budget", "60", "--max-turns", "40",
+                   "--max-frontier", "1", "--open-depth", "1", "--open-budget", "0.2", "--open-width", "6",
+                   "--refine", "0", "--workers", "1", "--local-seconds", "1", "--results-dir", str(tmp_path / "out")])
+    rows = [json.loads(line) for line in (tmp_path / "out" / "t_k.jsonl").read_text().splitlines()]
+    assert [r["stage"] for r in rows] == ["beam", "k", "open", "local", "done"]
+    assert not rows[1]["exact"] and rows[-1]["exact_up_to"] == 0

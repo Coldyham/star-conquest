@@ -695,6 +695,151 @@ time-budgeted. On 11-01 a live actuary played as the search's had it on the
 moves that mattered (`par.md`, "The puzzles so far"), but a par found on a
 Sunday is only as good as that match.
 
+### Stars after the day (proposed 2026-11-06, not built)
+
+One to three stars on each counted win on a puzzle, graded against that day's
+par, **shown only once the day's embargo has ended** (the author, 2026-11-06).
+Stars on every map were set aside (`other-games.md`, "Star tiers on every
+map"): par times out on maps with knower as a rival, and bot-only tiers did not
+separate the board's players. A puzzle has neither problem. Its rival is never
+knower, and its par is already found every day.
+
+**The tiers.** Graded on turns only. Ships lost still break ties on the
+standings, but no star depends on them.
+
+| Stars | For | Par 5 | Par 10 | Par 20 | Par 28 |
+| --- | --- | --- | --- | --- | --- |
+| ★ | a win | any | any | any | any |
+| ★★ | at most 2 × par | 10 | 20 | 40 | 56 |
+| ★★★ | at most ⌊1.25 × par⌋ | 6 | 12 | 25 | 35 |
+
+The gold line stays above three stars as it is (*Par!*, *Perfect puzzle!*,
+*Beyond par!*). Matching the search is a mark of its own, not a fourth star.
+
+- **Tiers from par, not fixed bands.** The author's first sketch was 10 turns
+  or fewer for three stars and 11-20 for two. The first nine puzzles had pars
+  from 5 to 11 (`par.md`, "Every human-played puzzle, against the best human").
+  The 47 that had ended by 2026-12-13 have stored pars from 5 to 28 (median
+  10). On 11-05 (par 5), twice par would earn three stars. On 11-21 (par 28),
+  no score could earn even two. The rival changes with the weekday, so a fair
+  turn count changes with it, and par already measures that.
+
+**Against the people who play it (re-measured 2026-12-14).** The first reading
+used the best human score on each of the first nine days, against pars dealt
+locally. It gave three stars on eight days and two on 10-31 (17 turns against
+11), and the gold line on five. This reading uses every row the standings would
+grade, on every puzzle that had ended by 2026-12-13 (10-28 to 12-13). A row is
+each player's best verified win with a turn played by hand. The grade is
+against the stored par from `puzzle_pars`. That makes 94 rows: the board's two
+regular players on every day (one of them missed 12-13) and a third player on
+11-01.
+
+| Rows | ★★★ | ★★ | ★ | Gold line |
+| --- | --- | --- | --- | --- |
+| All 94 | 72 | 16 | 6 | 45 |
+| The stronger regular (user 1, 47 days) | 40 | 7 | 0 | 25 |
+| The other regular (user 3, 46 days) | 31 | 9 | 6 | 19 |
+| Posted on the day (82; *later* left out) | 60 | 16 | 6 | |
+
+- **Three bests in four earn three stars, and just under half reach the gold
+  line.** So the stars still grade more gently than the gold line, as intended:
+  a good game earns all three, and par stays the thing to chase. Of the 72
+  three-star rows, 27 miss the gold line, by one turn to ⌊1.25 × par⌋.
+- **The stars do separate the two players.** Their best turns differ on 22 of
+  the 46 days they both played, and their stars differ on 13 of those 22. The
+  stronger player never drops to one star; their worst is 1.5 × par (11-28).
+  The other player's six single stars run from 2.1 to 3 times par (10-31,
+  11-15, 11-30, 12-05, 12-06, 12-09).
+- **A tighter cut was measured and not proposed.** ⌊1.1 × par⌋ for three stars
+  and ⌊1.5 × par⌋ for two gives 57/26/11, and the stars then differ on 15 of the
+  22 days. Par + 2 for three stars lands within one row of the proposal
+  (73/15/6). The proposal stands. This tighter cut is the option if three stars
+  come to feel cheap.
+- **A loose par makes stars cheap.** Four stored pars rest on no finished pass
+  (`exact_up_to` 0: 11-08, 11-21, 11-29 and 12-06). People beat three of them
+  by 4 to 7 turns. 11-21's par of 28 sets two stars at up to 56 turns, against
+  a best of 21. In all, the best posted score beat the par on turns on seven
+  days. Left open: whether a day like that is graded at all, or against
+  whichever is better once the day ends, its par or the day's best counted win
+  (both are public by then).
+
+**Only after the day ends.** While the day runs, nothing about stars shows:
+not in the game, not on `puzzle.html`, not on the map page. *Copy daily result*
+is unchanged. This keeps the par's rule for the day itself (told only to a
+player who meets it), because a star or a target would say roughly where par
+is. Once the day ends, its replays are public (see "The day's winner"), and the
+best of them is the solution, so hiding the par no longer protects anything:
+
+- **A past day shows its targets** in one line, "★★★ ≤ 12 turns · ★★ ≤ 20 ·
+  par 10/9, proved". As with star tiers in `other-games.md`, a target is never
+  a mystery.
+- **So a day's par is public once the day ends**: its turns, ships lost and
+  status. Its `line` stays in `puzzle_pars` and is never published. This
+  narrows "told only to a player who meets it" to the day while it runs
+  (`par.md`, "Not on the board").
+
+**Frozen when the day ends.** A star can never be lost. Since 2026-12-04 a
+stored par does not change once its day is live (`par.md`, "Human lines"), so a
+day ends with the par it started with. That rule is kept by hand, not enforced:
+`tools/puzzle_par.py --days … --refresh` would still store an improvement on a
+live or past day. So the stars rest on a copy of the par taken once, which
+holds them to the rule:
+
+- **`puzzle_stars`** (`day` primary key, `par_turns`, `par_lost`,
+  `par_status`, `three_turns`, `two_turns`, `rules_version`, `set_at`).
+  `tools/puzzle_par.py` writes a row for each ended day that has a par and no
+  row yet. There is no update path: the insert does nothing on a conflict, and
+  the service role has insert but not update. The thresholds are stored as
+  well as the par, so a later change to the formula moves only new days.
+- **The copy is taken at the end of the day.** A par is normally stored a day
+  ahead and fixed from then on, so the time of the copy matters only for a day
+  that started without a par, which the hourly job keeps trying to find.
+- **Anyone can read it for an ended day**: a policy of
+  `day < (now() at time zone 'utc')::date` and a column grant, as `dailies`
+  has. `puzzle_pars` stays unreadable.
+- **A day that ends without a par** shows no stars until the worker finds one,
+  and that par is the one frozen. The days before stars existed (10-28 onward)
+  are frozen from their current pars the first time the job runs.
+- **The gold line and the stars agree.** The gold line reads the live par and
+  the stars read the frozen copy, and under the 2026-12-04 rule these are the
+  same par. Before that rule, a better par found later could take a *Par!*
+  away from a three-star score. That was accepted, and only a `--refresh` that
+  breaks the rule could bring it back.
+
+**Who gets stars.** Every row of a past day's standings (each name's best
+counted win with a turn played by hand). The stars are derived from that row
+and the frozen targets, never stored, as crowns are. A score posted after the
+day is graded too and keeps its *later* mark: it was played with the replays
+public, and the mark says so. A score played under different rules from the
+target's `rules_version` gets no stars. A win autoplayed through gets none.
+
+**Showing it.** A star column on a past day's standings on `puzzle.html` and on
+the map page's standings for a puzzle map, with the targets line above it.
+`daily.mjs` grades the standings it already has against the day's row. The game
+needs nothing.
+
+On screen, ★ already means a gauntlet's goal ("ends the gauntlet", in the
+glossary's Gauntlets table). The two never share a page: stars show only on a
+past day's standings. When stars are built, the glossary's daily table gains a
+**stars** row, and its **par** row ("told only to players who meet it") gains
+"until the day ends".
+
+Not proposed yet: a profile total, star badges (a three-star week, say), and
+stars in *Copy daily result*. That line is copied while the day runs, so stars
+in it would hint at the par.
+
+**Not the daily map, yet.** Showing stars only after the day removes one
+objection: once the embargo lifts, the bot column exists, and a daily map's targets
+could be frozen from it as a puzzle's are from its par. Two objections remain:
+
+- **Bot tiers did not separate the board's players.** In the 2026-10-28 check
+  (`other-games.md`, "Set aside: the board's scores"), 66% of posted bests
+  beat every bot. That check covered all maps. Repeating it on daily maps
+  alone is the next step.
+- **Par on a daily map is untested.** No daily map has a knower rival, so the
+  search should finish. But daily maps run to 24 systems and 5 players, and
+  par has been run only up to 18 systems (`par.md`).
+
 ## Interactions
 
 - **No `Settings` field, no key moves.** A daily is an ordinary dealt setup
@@ -716,4 +861,3 @@ Sunday is only as good as that match.
 - **The campaign**: none. The campaign picks seeds nobody has played, and a
   daily's seed simply becomes a played one.
 - **Play-by-post**: none. A daily is single-player.
-

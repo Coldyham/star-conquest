@@ -24,7 +24,8 @@ For each setup, in order:
    stop. On a board with a wide gap between the floor and the best line it will not finish, which
    costs only its budget (``--proof-budget 0`` skips it).
 
-4. **Lines the passes cannot reach**, when the first passes and the proof did not settle it. A pass
+4. **Lines the passes cannot reach**, when the first passes and the proof did not settle it, and
+   also when the first pass itself did not finish (then these are all the answer rests on). A pass
    covers only plans of at most K launches, but the best human line on a day used 9 (most of them
    relays), and a beam ranks an opening badly when its payoff comes later. So `par_open` enumerates
    every ``--open-depth``-turn opening (`strike` sends) and finishes each with a cheap beam, then
@@ -342,7 +343,7 @@ def local_stage(name: str, day_file: Path, work: Path, best: tuple[float, float]
     started = time.perf_counter()
     folder = work / "local"
     argv = ["--daily", str(day_file), "--seconds", str(args.local_seconds), "--results-dir", str(folder),
-            "--horizon", str(int(min(best[0] + 3, 20)) if best[0] < math.inf else 14)]
+            "--horizon", str(int(min(best[0] + 3, args.max_turns)) if best[0] < math.inf else 14)]
     if best_path.exists():
         argv += ["--seed-line", str(best_path)]
     with (out_dir / f"{name}.log").open("a") as log, contextlib.redirect_stdout(log):
@@ -429,6 +430,22 @@ def solve(name: str, data: dict, args: argparse.Namespace, source: Path | None =
     quiet = 0
     stopped = ""
     improved_by: list[str] = [r["stage"] for r in rows if r["stage"] in ("open", "local") and r.get("improved")]
+
+    def beyond_the_passes() -> None:
+        """The opening search, then local search from the best line: lines no pass reaches."""
+        nonlocal best
+        for stage, run, on in (("open", open_stage, args.open_depth > 0 and args.workers > 0),
+                               ("local", local_stage, args.local_seconds > 0)):
+            done_row = next((r for r in rows if r["stage"] == stage), None)
+            if done_row is None and on:
+                done_row = {"stage": stage, **run(name, day_file, work, best, best_path, out_dir, args)}
+                append(ledger, done_row)
+                print(f"{name}: {stage} search: {done_row['turn']}/{done_row['lost']}"
+                      f"{' (better)' if done_row['improved'] else ''} in {done_row['seconds']:.0f}s", flush=True)
+            if done_row is not None:
+                best = min(best, (done_row["turn"], done_row["lost"]))
+                if done_row["improved"]:
+                    improved_by.append(stage)
     for index, (first, k) in enumerate(ks):
         row = spent.get((first, k))
         if not settled(row, args.k_budget, args.max_frontier):
@@ -447,6 +464,8 @@ def solve(name: str, data: dict, args: argparse.Namespace, source: Path | None =
             exact_up_to = max(exact_up_to, k)
         else:
             stopped = f"the pass for K = {k} did not finish"
+            if index == 0:   # nothing is exact, so the lines the passes cannot reach are all there is
+                beyond_the_passes()
             break
         quiet = 0 if row["improved"] else quiet + 1
         if index == 0 and worth_proving():   # the bound is tight by now: try for a full proof
@@ -455,18 +474,7 @@ def solve(name: str, data: dict, args: argparse.Namespace, source: Path | None =
                 stopped = f"proved optimal ({proved})"
                 break
         if index == 0 and not proved:   # the exact stages could not settle it: look for lines they cannot reach
-            for stage, run, on in (("open", open_stage, args.open_depth > 0 and args.workers > 0),
-                                   ("local", local_stage, args.local_seconds > 0)):
-                done_row = next((r for r in rows if r["stage"] == stage), None)
-                if done_row is None and on:
-                    done_row = {"stage": stage, **run(name, day_file, work, best, best_path, out_dir, args)}
-                    append(ledger, done_row)
-                    print(f"{name}: {stage} search: {done_row['turn']}/{done_row['lost']}"
-                          f"{' (better)' if done_row['improved'] else ''} in {done_row['seconds']:.0f}s", flush=True)
-                if done_row is not None:
-                    best = min(best, (done_row["turn"], done_row["lost"]))
-                    if done_row["improved"]:
-                        improved_by.append(stage)
+            beyond_the_passes()
         if index == 0 and not proved and improved_by and worth_proving():
             proved = prove("late")
             if proved:
