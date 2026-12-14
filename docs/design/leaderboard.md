@@ -534,6 +534,9 @@ record's layout, and the page reads only the one it knows.
 - Names are typed, not owned, so anyone posting under a name adds to it.
 
 The panel says both. It appears only once a name has `MIN_GAMES` readings.
+Turns played again after a take-back are read as chosen; how much that moves
+the panel, and the two players' readings: [`learner.md`](learner.md),
+"Take-back turns, and a second player".
 
 ### Decided against: warming actuary's learner from a profile
 

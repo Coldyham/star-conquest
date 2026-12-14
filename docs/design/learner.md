@@ -375,6 +375,50 @@ only recorded at a frontier system that launched.
   logs include the closing turns, where a winning side has force to spare.
   Untested.
 
+### Again, on 989 games and two players (2026-12-14)
+
+The same check on every current posted log with 10 or more hand turns: 989
+games, 80,377 pairs, strikes on 14.0%. The corpus is no longer one player:
+joined to the board's public scores, user 1 (the author) posted 754 and user 3
+posted 228. Each log is now a line in `results/learner-check/public.jsonl`,
+tagged with the user who posted it. Three predictors join, all on the prior's
+curve: **pooled**, one multiplier learned in the game,
+m = (strikes + 4) / (strikes the prior expected + 4), read as min(1, m x prior),
+over every pair the person has offered so far
+([`learning.md`](learning.md), "The posted games against Learning");
+**warm**, the same started at 1.25; and **scaled**, the prior times 1.25,
+fixed. Brier:
+
+                    games   none    prior   scaled  learner  pooled   warm    knower
+    all              989    0.140   0.114   0.119   0.111    0.111    0.111   0.206
+    user 1           754    0.145   0.117   0.120   0.114    0.115    0.115   0.199
+    user 3           228    0.118   0.104   0.113   0.097    0.093    0.092   0.246
+
+Minus the prior, 95% interval over games: learner -0.0036 [-0.0046, -0.0028],
+pooled -0.0037 [-0.0049, -0.0025]; for user 3, learner -0.0068 and pooled
+-0.0115, both clear of zero.
+
+- **A person can be predicted better than "they hold", by learning in the
+  game.** Every curve beats "none" by a fifth. Memory beats the prior for both
+  players; one pooled multiplier ties memory overall, leads it in the first
+  turns after contact (0.145 against 0.148 in turns 0-4) and on user 3's
+  shorter games, and memory catches up from turn 30.
+- **A bot run as the person is still worse than "they hold"**: knower's blind
+  plan 0.206, marshal 0.251, actuary 0.248, for both players.
+- **A fixed people prior is worse than none.** The person's multiplier at the
+  end of a game has quartiles 1.04 / 1.25 / 1.50 (median 1.27 for user 1, 1.22
+  for user 3): people strike more than the roster prior. But the prior scaled
+  by 1.25 is worse than the prior for both (+0.0041 [+0.0031, +0.0051]), and
+  starting the multiplier there gains nothing. The person's curve is flatter
+  than the roster's, not higher, and the multiplier varies from game to game.
+  Only what is learned within the game helps.
+- **A take-back turn is bolder and harder to read.** Since 2026-11-20 a turn
+  played after Undo or a rewind carries `"rewound"` ([`core.md`](core.md),
+  "Take-backs"); 250 of the 390 games since have one (user 1 192 of 274, user
+  3 58 of 116). Those turns hold 13% of the pairs and strike on 25.5% of them,
+  against 18.3% on the clean turns of the same games. Memory still beats the
+  prior on both (-0.0039 clean, -0.0048 replayed).
+
 ## The person's habits (`tools/human_habits.py`)
 
 Three questions the reading above raised, answered from the same posted games
@@ -477,6 +521,38 @@ a winning bot's. Per game they lose far fewer ([`marshal-flow.md`](marshal-flow.
 they end games in about a third of the turns. Counted over every system they
 hold rather than the frontier, the rate reads 0.75, but that measures the size
 of a winner's interior.
+
+### Take-back turns, and a second player (2026-12-14)
+
+The board's Playstyle readings (`tools/playstyle.py`) of all 989 current posted
+logs with 10+ hand turns, pooled as the panel pools them, then the 390 games
+since the take-back mark was written (2026-11-20) read three ways: as the panel
+reads them, with replayed turns counted as not chosen (as autoplay turns are),
+and replayed turns alone. One line per game in
+`results/playstyle-rewound/readings.jsonl`.
+
+                          games  attack   waves   empties  covered  lost after  frontier
+                                 margin   under 1x  a game            an empty   loss
+    roster winners         227   1.35     32%      9.2      35%      30%        4.3
+    all posted             989   1.45     26%      8.9      37%      13%        3.3
+    user 1                 754   1.45     26%     10.2      37%      13%        3.4
+    user 3                 228   1.45     23%      4.3      31%      17%        2.5
+    since 11-20, as read   390   1.35     31%      7.5      30%      13%        3.7
+      clean turns only     390   1.35     29%      6.2      33%      11%        3.7
+      replayed turns only  250   1.05     42%      2.1      16%      23%        4.0
+
+- **A replayed turn is played with hindsight, and it shows.** It attacks at a
+  median 1.05 times the garrison, 42% of its waves under 1, and empties
+  frontier systems with half the cover. The player has seen the line once.
+- **The panel moves little for it.** Replayed turns are 14% of the waves and
+  18% of the empties since the mark; dropping them moves empties a game from
+  7.5 to 6.2 and losses after an empty from 13% to 11%, the margin not at all.
+- **The two players read alike but for how often they empty a frontier**
+  (10.2 a game against 4.3), and both sit apart from the roster's winners on
+  losses after an empty (13-17% against 30%).
+- **The roster column is stale.** `playstyle-baseline.mjs` was generated at rev
+  `453d9676` (2026-10-20); `models/actuary.py` has changed since, so the
+  current rev differs. Regenerating it is `tools/playstyle.py --baseline`.
 
 ## The gate
 
