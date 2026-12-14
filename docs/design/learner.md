@@ -550,9 +550,11 @@ and replayed turns alone. One line per game in
 - **The two players read alike but for how often they empty a frontier**
   (10.2 a game against 4.3), and both sit apart from the roster's winners on
   losses after an empty (13-17% against 30%).
-- **The roster column is stale.** `playstyle-baseline.mjs` was generated at rev
-  `453d9676` (2026-10-20); `models/actuary.py` has changed since, so the
-  current rev differs. Regenerating it is `tools/playstyle.py --baseline`.
+- **The roster column was stale, and is regenerated.** `playstyle-baseline.mjs`
+  was generated at rev `453d9676` (2026-10-20), before `models/actuary.py`
+  changed. Regenerated 2026-12-14 (224 won games of 240): the row barely moves
+  (empties a game 9.2 to 11.1, frontier loss 4.3 to 4.5, the rest level), so
+  the table above stands.
 
 ## The gate
 
