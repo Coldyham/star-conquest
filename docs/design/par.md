@@ -761,7 +761,7 @@ stream is reseeded once a board, not once a child.
   K = 5 still outgrows 200,000 boards by depth 6.
 - *11-21, from the opening search's 24-turn bound:* no plan of 3 launches can reach marshal (the
   root is dropped at once); K = 4 exact in 24 s, K = 5 exact in about 350 s on three workers.
-  K6_RESULT
+  K = 6 is the open question: see the full run below.
 - *A full search over every order set* gains nothing from the bound, which needs a launch limit:
   11-10's proof (floor 8, par 9) reached the same depth 5 in 300 s, about 15% faster on one
   process. Proofs still finish only near the floor; four workers make each about three times as
@@ -779,7 +779,10 @@ worse, 31/5, and was dropped.
 K up to 8 (`--patience 9`, so a pass that finds nothing does not stop it) until a pass does not
 finish, gives local search 300 s, and stops starting passes after `--deadline 7200` (`par_best`,
 counted per day; a rerun resumes), so that two days still fit the job's 300 minutes.
-FULL_RUN_RESULT
+The whole of `par_best` on 11-21 with these settings: the beam 31/24 in 90 s, K ≤ 3 exact in 2 s,
+the opening search **27/17** in 1,613 s, local search **26/14** in 300 s, K = 4 exact in 7 s,
+K = 5 **25/12**, exact, in 365 s (the old code's run had stopped at 24/10, `exact_up_to` 0).
+K = 6 and on were still running when this was written.
 
 ## Next, if it goes further
 
