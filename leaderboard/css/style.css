@@ -942,6 +942,7 @@ textarea:focus, input:focus, select:focus {
   line-height: 2;
   text-transform: uppercase;
 }
+.hint:empty { display: none; }
 
 button {
   align-self: flex-start;
@@ -1533,6 +1534,8 @@ a.cal-day:hover { outline: 1px solid var(--cyan); }
   margin-top: 1rem;
   padding: 0 1rem 1rem;
   border: 1px solid var(--green);
+  text-align: left;
+  white-space: normal;
 }
 .gauntlet-form #problem { color: var(--gold); }
 .gauntlet-form .label {
