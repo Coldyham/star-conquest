@@ -23,13 +23,16 @@ target: the slowest (or the fastest) probe win plus ``--target-slack`` turns.
 ``--shape cross-stitch`` joins the stages in a branching shape instead of a
 line: ``--stages`` stays the run's length, the number of columns, and each wide
 column holds a pair about as hard as each other but different in size, lane
-length or layout (``gauntletgen.widths``, ``pick_shape``). Design:
-docs/design/gauntlet-gen.md, "Generated gauntlets", *Shapes*.
+length or layout (``gauntletgen.widths``, ``pick_shape``). ``--bonus N`` hangs
+a bonus stage off every Nth column but the last: a dead end behind a gated lane
+whose win in a run grants a life (``gauntletgen.pick_bonus``, ``build_shape``).
+Design: docs/design/gauntlet-gen.md, "Generated gauntlets", *Shapes* and
+*Bonus stages*.
 
 Every game is a line in ``results/gauntlet_gen/<run>.jsonl`` the moment it
 finishes; the run's spec, seed and rounds head the file, and a rerun plays only
-the games not there; the shape is in the header too, since it changes what is
-dealt. The pick is appended as its own line, its alike pairs named. The
+the games not there; the shape and the bonus are in the header too, since they
+change what is dealt. The pick is appended as its own line, its alike pairs named. The
 gauntlet is written to
 ``results/gauntlet_gen/<run>.json`` (and ``--out``), the file a desktop player
 drops in the game's gauntlets folder.
@@ -95,8 +98,10 @@ def load(path: Path) -> tuple[dict | None, list[dict]]:
     return head, rows
 
 
-def report(measured: list[dict], picked: list[dict], probes: list[str], alike: list[int] = ()) -> None:
-    chosen = {m["key"] for m in picked}
+def report(measured: list[dict], picked: list[dict], probes: list[str], alike: list[int] = (),
+           bonuses: dict[int, dict] | None = None) -> None:
+    bonuses = bonuses or {}
+    chosen = {m["key"] for m in picked} | {m["key"] for m in bonuses.values()}
     print(f"\n{len(measured)} candidates, {len(probes)} probes ({', '.join(probes)})")
     for m in sorted(measured, key=lambda m: (m["depth"], m["key"])):
         if m["difficulty"] is None:
@@ -109,6 +114,10 @@ def report(measured: list[dict], picked: list[dict], probes: list[str], alike: l
     for i, m in enumerate(picked):
         turns = f"{m['win_turns']:.0f}t" if m["win_turns"] is not None else "-"
         print(f"  {i + 1:>2}  {m['difficulty']:4.0%} lost  {turns:>5}  "
+              f"{dealer.describe(Settings.from_dict(m['stage']))}")
+    for c, m in sorted(bonuses.items()):
+        turns = f"{m['win_turns']:.0f}t" if m["win_turns"] is not None else "-"
+        print(f"  bonus off column {c + 1}  {m['difficulty']:4.0%} lost  {turns:>5}  "
               f"{dealer.describe(Settings.from_dict(m['stage']))}")
     if picked and picked[0]["difficulty"] > 0:
         print("  note: some probe lost the first stage")
@@ -146,6 +155,8 @@ def main() -> None:
     ap.add_argument("--target-slack", type=int, default=0, help="turns added to each target")
     ap.add_argument("--shape", choices=gg.SHAPES, default="line",
                     help="how the stages are joined (default line); --stages counts columns")
+    ap.add_argument("--bonus", type=int, default=0,
+                    help="hang a bonus stage, won for a life, off every Nth column (default 0, none)")
     ap.add_argument("--lives", type=int, default=1,
                     help=f"lives a run of it starts with, 1 to {gauntlet.LIVES_MAX} (default 1)")
     ap.add_argument("--out", help="also write the gauntlet file here")
@@ -161,10 +172,11 @@ def main() -> None:
         if "rounds" not in head:
             sys.exit(f"{_shown(path)} was dealt per stage, before rounds: use a new --run")
         raw, seed, rounds = head["spec"], head["seed"], head["rounds"]
-        shape = head.get("shape", "line")
+        shape, bonus = head.get("shape", "line"), head.get("bonus", 0)
         changed = (a.spec, a.spec_json, a.stages is not None, a.seed not in (None, seed),
                    a.rounds not in (ap.get_default("rounds"), rounds),
-                   a.shape not in (ap.get_default("shape"), shape))
+                   a.shape not in (ap.get_default("shape"), shape),
+                   a.bonus not in (ap.get_default("bonus"), bonus))
         if any(changed):
             sys.exit(f"{_shown(path)} already holds a run: drop the spec flags or use a new --run")
     else:
@@ -175,7 +187,7 @@ def main() -> None:
         if not isinstance(seed, int):
             seed = random_seed()
         rounds = max(1, a.rounds)
-        shape = a.shape
+        shape, bonus = a.shape, max(0, min(gg.BONUS_MAX, a.bonus))
     spec = dealer.Spec.from_dict(raw)
     if stuck := dealer.problems(spec):
         sys.exit("\n".join(stuck))
@@ -185,15 +197,18 @@ def main() -> None:
     cols, free = gg.widths(shape, spec.stages), bool(dealer.free_axes(spec))
     if shape != "line" and not free:
         print("note: the two tracks may look alike: this spec fixes size, layout and lane length")
-    cands = candidates(spec, seed, rounds, shape)
+    cands = candidates(spec, seed, rounds, shape, bonus)
+    extra = len(gg.bonus_columns(len(cols), bonus))
     if head is None:
         top = {"header": True, "spec": spec.to_dict(), "seed": seed, "rounds": rounds}
         if shape != "line":
             top["shape"] = shape
+        if bonus:
+            top["bonus"] = bonus
         with open(path, "a") as out:
             out.write(json.dumps(top) + "\n")
     done = {(r["key"], r["bot"]) for r in rows}
-    print(f"seed {seed}: at most {rounds} rounds of {sum(cols)} candidates, "
+    print(f"seed {seed}: at most {rounds} rounds of {sum(cols) + extra} candidates, "
           f"{len(done)} games already in {_shown(path)}", flush=True)
     t0, shown = time.time(), None
     with ProcessPoolExecutor(a.workers) as pool:
@@ -212,7 +227,7 @@ def main() -> None:
                         print(f"  {i}/{len(jobs)} {row['bot']}: {'won' if row['won'] else 'lost'} "
                               f"in {row['turns']}t ({time.time() - t0:.0f}s)", flush=True)
             stop, shown = settled(measure(dealt, rows, a.probes), spec.stages, not a.no_unwon_last,
-                                  len(a.probes), shown, cols, free)
+                                  len(a.probes), shown, cols, free, bonus)
             if stop:
                 print(f"settled after round {r + 1}", flush=True)
                 cands = dealt
@@ -220,18 +235,24 @@ def main() -> None:
 
     measured = measure(cands, rows, a.probes)
     name = a.name or f"Generated {seed}"
-    if shape == "line":
+    bonuses: dict[int, dict] = {}
+    if shape == "line" and not bonus:
         picked, alike = pick(measured, spec.stages, not a.no_unwon_last), []
         data = gg.build(f"gen-{a.run}", name, picked, a.targets, a.target_slack, a.lives)
     else:
         columns, alike = gg.pick_shape(measured, cols, not a.no_unwon_last)
         picked = [m for c in columns for m in c]
-        data = gg.build_shape(f"gen-{a.run}", name, columns, a.targets, a.target_slack, a.lives)
+        bonuses = gg.pick_bonus(measured, columns, bonus)
+        data = gg.build_shape(f"gen-{a.run}", name, columns, a.targets, a.target_slack, a.lives, bonuses)
+        line = {"pick": True, "shape": shape, "columns": [[m["key"] for m in c] for c in columns],
+                "alike": alike}
+        if bonus:
+            line["bonuses"] = {str(c): m["key"] for c, m in sorted(bonuses.items())}
         with open(path, "a") as out:
-            out.write(json.dumps({"pick": True, "shape": shape,
-                                  "columns": [[m["key"] for m in c] for c in columns],
-                                  "alike": alike}) + "\n")
-    report(measured, picked, a.probes, alike)
+            out.write(json.dumps(line) + "\n")
+    report(measured, picked, a.probes, alike, bonuses)
+    if len(bonuses) < extra:
+        print(f"  note: only {len(bonuses)} of {extra} bonus stages could be picked")
     if len(picked) < sum(cols):
         print(f"  note: only {len(picked)} candidates could be picked; "
               f"deal more with a new --run and a larger --rounds")

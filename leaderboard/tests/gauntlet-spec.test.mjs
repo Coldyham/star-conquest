@@ -13,7 +13,7 @@ import { deflateSync, inflateSync } from "node:zlib";
 
 import {
   KNOB_TABS, KNOBS, OPPONENTS, SPEC_FRAGMENT, buildSpec, emptyForm, freeAxes, gameCount, isSet, knobText, specLink,
-  stageCount, widths,
+  stageCount, widths, bonusColumns,
 } from "../js/gauntlet-spec.mjs";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/gauntlet-spec.json", import.meta.url));
@@ -147,6 +147,20 @@ test("a shape rides beside the spec, its widths the game's", () => {
   assert.deepEqual(widths("cross-stitch", 2), [2, 1]);
   assert.deepEqual(widths("line", 3), [1, 1, 1]);
   assert.match(buildSpec({ ...emptyForm(), shape: "spiral" }, seven), /pick a shape/);
+});
+
+test("a bonus rides beside the spec only when set, its columns the game's", () => {
+  assert.equal("bonus" in buildSpec(emptyForm(), seven), false);
+  const spec = buildSpec({ ...emptyForm(), stages: 6, bonus: "2" }, seven);
+  assert.equal(spec.bonus, 2);
+  assert.deepEqual(bonusColumns(6, 2), [1, 3]);
+  assert.deepEqual(bonusColumns(6, 1), [0, 1, 2, 3, 4]);
+  assert.deepEqual(bonusColumns(6, 6), []);
+  assert.deepEqual(bonusColumns(6, 0), []);
+  assert.equal(stageCount(spec), 8);
+  assert.equal(gameCount(spec), 8 * 3 * 5);
+  assert.equal(stageCount({ stages: 7, shape: "concertina", bonus: 3 }), 12);
+  assert.match(buildSpec({ ...emptyForm(), bonus: 17 }, seven), /bonus stage every 0 to 16/);
 });
 
 test("free axes are the dealer's", () => {

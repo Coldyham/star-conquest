@@ -8,8 +8,8 @@ import { GAME_URL } from "./config.mjs";
 import { deflate } from "./deflate-browser.mjs";
 import { el } from "./format.mjs";
 import {
-  KNOB_TABS, KNOBS, OPPONENTS, SWITCH_VALUES, SWITCHES, buildSpec, emptyForm, freeAxes, gameCount, isSet, knobText,
-  specLink, stageCount,
+  KNOB_TABS, KNOBS, OPPONENTS, SWITCH_VALUES, SWITCHES, bonusColumns, buildSpec, emptyForm, freeAxes, gameCount, isSet,
+  knobText, specLink, stageCount,
 } from "./gauntlet-spec.mjs";
 import { SETUP_DEFAULTS } from "./config.mjs";
 
@@ -21,7 +21,7 @@ const SHARED = { name: ["g-name", "text"], byName: ["g-by", "text"], wantsListin
                  lives: ["g-lives", "text"] };
 
 const FIELDS = {
-  stages: ["gen-stages", "text"], shape: ["gen-shape", "text"], mode: ["gen-mode", "text"],
+  stages: ["gen-stages", "text"], shape: ["gen-shape", "text"], bonus: ["gen-bonus", "text"], mode: ["gen-mode", "text"],
   playersMin: ["gen-players-min", "text"], playersMax: ["gen-players-max", "text"],
   systemsMin: ["gen-systems-min", "text"], systemsMax: ["gen-systems-max", "text"],
   fog: ["gen-fog", "text"],
@@ -185,6 +185,11 @@ function check() {
     : `${stageCount(spec)} stages, a run plays ${spec.stages} of them.`
       + (freeAxes(spec).length ? ""
         : " The two tracks may look alike: this spec fixes size, layout and lane length.");
+  const bonuses = bad ? 0 : bonusColumns(spec.stages, spec.bonus || 0).length;
+  $("gen-bonus-note").textContent = bad || !spec.bonus ? ""
+    : !bonuses ? "No bonus stage: there are too few stages for one before the last."
+      : `${bonuses} bonus ${bonuses === 1 ? "stage" : "stages"}, each a side trip opened by beating the fastest`
+        + " test-bot win on the stage before it. Winning one in a run earns a life.";
   $("gen-slack").disabled = form.targets === "none";
 }
 
