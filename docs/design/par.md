@@ -789,6 +789,15 @@ better line, which no pass up to 5 launches can reach. Local search is the stage
 300 s more of it from the final 25/12 (153,528 trials) found nothing, so a second local search at
 the end was not added. What is now known: no line of at most 5 launches wins before turn 25.
 
+**Checked against the stored pars.** On every one of the 48 puzzles, a pass of at most 5 launches
+looking only for a win sooner than the stored par (one process, 300 s each, a million-board cap).
+29 finished all of K ≤ 5; 16 finished K = 4 and ran out of time in K = 5, 2 ran out in K = 4
+(11-08, 12-06) and one in K = 3 (11-29). No proved par was beaten. One likely par was: **12-01, stored
+11/10, has a win at 9/9** (5 launches, found in 55 s, and it replays through `reconstruct`); the
+best person had 13/7. It is a reading only, since a live day's par never changes. On the days
+people beat the par (11-08, 11-17, 11-21, 11-29, 12-04, 12-11 and others), no plan of the launches
+the pass finished reaches their line, so their lines need more launches than that.
+
 ## Next, if it goes further
 
 - **A stronger bound.** Neutral systems never move and their garrisons only grow, so reaching a
