@@ -118,10 +118,10 @@ records under `results/`; the argparse ones take `--help`, and each module docst
 | `evo_bench.py`, `evo_train.py` (`--with cma`), `evo_probe.py`, `evo_losses.py` | evolved's gate, training and diagnosis | evolved.md |
 | `par_search.py` | Par search on a map (local only) | par.md |
 | `par_show.py` | Print a saved best line as playable orders by system name, the rivals' orders, and the board to expect at each turn (local only) | par.md |
-| `par_best.py` | The blend: a beam bound, launch-limited passes (turn-first) and a proof where it can finish, then an opening search and local search, then more passes; resumable, batch over days (local only) | par.md |
+| `par_best.py` | The blend: a beam bound, launch-limited passes (turn-first) and a proof where it can finish, then an opening search and local search, then more passes; resumable, `--deadline`, batch over days (local only) | par.md |
 | `par_open.py` | Every opening of a few turns, each finished by a beam, the best redone widely (local only; a `par_best` stage) | par.md |
 | `par_local.py` | Local search over whole plans from a saved line: trims launches and ships lost (local only; a `par_best` stage) | par.md |
-| `par_exhaustive.py` | Exhaustive search for the best score on a small setup: every order set, or every plan of up to K launches; `--turn-only`, `--relays`, checkpoints (local only) | par.md |
+| `par_exhaustive.py` | Exhaustive search for the best score on a small setup: every order set, or every plan of up to K launches (a board with too few launches left to reach every rival system dropped); `--turn-only`, `--relays`, checkpoints, `--workers` (local only) | par.md |
 | `puzzle_par.py` | Each stored daily puzzle's par (`par_best` on its own settings) into `puzzle_pars`, only ever improved; the hourly worker's `puzzle-par` job | daily.md, par.md |
 | `seat_play.py` | Play a posted map's seat by hand | seat-play.md |
 | `gauntlet_check.py`, `gauntlet_gen.py`, `gauntlet_pool_bench.py` | The tutorial rises in difficulty; deal, probe and pick a gauntlet; the probe pool | gauntlet.md, gauntlet-gen.md |

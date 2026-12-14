@@ -249,6 +249,7 @@ nor rejected are in [`open.md`](open.md); the file index is
 - par.md · A launch budget that counts only partial sends (`par_exhaustive --sized`): layers grew about 8 times each and never reached the human line's turn; removed. *Beyond K launches.*
 - par.md · A tail search (`--prefix-line`: fix a good line's first turns, search the rest with every order set): out of time in layer 3 even from the human's own turn-6 board; removed. *Beyond K launches.*
 - par.md · Pruning to forward-only relays or to sized sends that capture: 29 of 88 relays in winning lines move away from the nearest rival, and 16 of 42 sized sends are softening strikes. *Beyond K launches.*
+- par.md · Local search that compares plans by what the rival still holds one turn before the best win (credit for getting closer): on 11-21 from the beam's 31/24 it found 31/5 in 600 s, against 29/6 for plain local search; built and removed. *Faster passes.*
 - par.md · Lucky dice as a ceiling: withdrawn, since rival fights still roll and honest dice beat lucky in 2 of 18 pairs. *Dice modes.*
 
 ## pbp.md (Play-by-post)

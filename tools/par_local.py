@@ -11,7 +11,9 @@ scored by playing it through the engine against the live rivals, so the number o
 costs nothing: a line of twelve launches is as cheap to try as one of three. A search starts from
 a plan (a saved line, or the empty one), then repeatedly changes one thing (shifts a launch's
 turn, resizes it, redirects it, drops it, adds one) and keeps the change unless the score gets
-worse; restarts from the best plan so far when it stalls.
+worse; restarts from the best plan so far when it stalls. A change plays on from the board of the
+first turn it touches, kept from the plan it was made from (`Trace`), so a trial costs only the turns
+after it: the same answer as playing it whole, about twice as many trials a second.
 
 Score: a win is ``(0, turn, lost, launches)``; anything else is ``(1, rival ships and systems left, lost,
 launches)`` so the search can climb toward a win and prefers the shorter plan. Every new best is appended to ``results/par/local/<name>.jsonl`` as
@@ -41,16 +43,53 @@ from starconquest.settings import Settings
 Plan = list[tuple[int, int, int, int | None]]
 MAX_LAUNCHES = 30
 HORIZON_SLACK = 2   # turns past the best win a trial plays on, to see near misses
+_SCRATCH = random.Random(0)   # the stream a saved board carries: every turn is reseeded before it is read
 
 
-def evaluate(root: GameState, me: int, plan: Plan, horizon: int):
-    """Play ``plan``: ``(score, per-turn launches)``. The score is lower for a better plan."""
-    board = ps.clone(root)
-    played: list[tuple] = []
-    by_turn: dict[int, list[tuple]] = {}
+def _by_turn(plan: Plan) -> dict[int, list[tuple[int, int, int | None]]]:
+    by_turn: dict[int, list[tuple[int, int, int | None]]] = {}
     for t, s, d, n in plan:
         by_turn.setdefault(t, []).append((s, d, n))
+    return by_turn
+
+
+class Trace:
+    """A plan as played: its launches by turn, the board at the start of each turn played and the
+    board it ended on (``boards``, one more than turns played), and the launches each turn actually
+    made. A plan that agrees with it up to some turn is played on from that turn's board
+    (`evaluate`), since nothing before it can differ."""
+
+    def __init__(self, by_turn: dict, boards: list[GameState], played: list[tuple]) -> None:
+        self.by_turn, self.boards, self.played = by_turn, boards, played
+
+    def first_change(self, by_turn: dict) -> int:
+        """The first turn whose launches differ from this trace's (the number of boards it holds
+        when none of them does)."""
+        played = len(self.boards) - 1
+        for t in sorted(set(self.by_turn) | set(by_turn)):
+            if t >= played:
+                break
+            if self.by_turn.get(t) != by_turn.get(t):
+                return t
+        return played
+
+
+def evaluate(root: GameState, me: int, plan: Plan, horizon: int, base: Trace | None = None,
+             trace: bool = False):
+    """Play ``plan``: ``(score, per-turn launches)``, and with ``trace`` its `Trace` too. The score
+    is lower for a better plan. Given ``base`` (another plan's trace) it starts from the first turn
+    the two plans differ on, which gives the same answer as playing from the start."""
+    by_turn = _by_turn(plan)
+    start = 0 if base is None else min(base.first_change(by_turn), horizon)
+    if start:
+        board = pe.fast_clone(base.boards[start], _SCRATCH)
+        boards = list(base.boards[:start]) if trace else []
+        played = list(base.played[:start])
+    else:
+        board, boards, played = ps.clone(root), [], []
     while board.winner is None and board.turn < horizon:
+        if trace:
+            boards.append(pe.fast_clone(board, _SCRATCH))
         orders: list[Order] = []
         spent: dict[int, int] = {}
         for s, d, n in by_turn.get(board.turn, []):
@@ -64,12 +103,18 @@ def evaluate(root: GameState, me: int, plan: Plan, horizon: int):
                 spent[s] = spent.get(s, 0) + count
         played.append(tuple((o.source_id, o.dest_id, o.ships) for o in orders))
         ps.step(board, orders)
+    if trace:
+        boards.append(pe.fast_clone(board, _SCRATCH))
     if board.winner == me:
-        return (0, board.turn, board.players[me].ships_lost, len(plan)), played
-    rival_ships = sum(sy.ships for sy in board.systems.values() if sy.owner_id not in (0, me))
-    rival_ships += sum(f.ships for f in board.fleets if f.owner_id not in (0, me))
-    rivals = sum(sy.owner_id not in (0, me) for sy in board.systems.values())
-    return (1, rivals * 100 + rival_ships, board.players[me].ships_lost, len(plan)), played
+        score = (0, board.turn, board.players[me].ships_lost, len(plan))
+    else:
+        rival_ships = sum(sy.ships for sy in board.systems.values() if sy.owner_id not in (0, me))
+        rival_ships += sum(f.ships for f in board.fleets if f.owner_id not in (0, me))
+        rivals = sum(sy.owner_id not in (0, me) for sy in board.systems.values())
+        score = (1, rivals * 100 + rival_ships, board.players[me].ships_lost, len(plan))
+    if trace:
+        return score, played, Trace(by_turn, boards, played)
+    return score, played
 
 
 def plan_from_log(log: replay.GameLog, me: int, root: GameState) -> Plan:
@@ -156,11 +201,12 @@ def main(argv: list[str] | None = None) -> int:
     horizon = args.horizon
     best_plan: Plan = []
     best_score: tuple = (9, math.inf, math.inf, 0)
+    best_trace: Trace | None = None
     for plan in seeds:
-        score, _ = evaluate(root, me, plan, horizon)
+        score, _, trace = evaluate(root, me, plan, horizon, trace=True)
         print(f"seed plan of {len(plan)} launches: {score}", flush=True)
         if score < best_score:
-            best_plan, best_score = plan, score
+            best_plan, best_score, best_trace = plan, score, trace
 
     def save(plan: Plan, score: tuple, trials: int) -> None:
         _, played = evaluate(root, me, plan, horizon)
@@ -178,24 +224,24 @@ def main(argv: list[str] | None = None) -> int:
 
     started = time.perf_counter()
     trials = since_best = 0
-    current, current_score = best_plan, best_score
+    current, current_score, current_trace = best_plan, best_score, best_trace
     save(best_plan, best_score, 0)
     while time.perf_counter() - started < args.seconds:
         trials += 1
         since_best += 1
         candidate = mutate(current, root, me, horizon, rng)
-        score, _ = evaluate(root, me, candidate, horizon)
+        score, _, trace = evaluate(root, me, candidate, horizon, base=current_trace, trace=True)
         if score <= current_score:
-            current, current_score = candidate, score
+            current, current_score, current_trace = candidate, score, trace
             if score < best_score:
-                best_plan, best_score, since_best = candidate, score, 0
+                best_plan, best_score, best_trace, since_best = candidate, score, trace, 0
                 if score[0] == 0:
                     horizon = min(horizon, int(score[1]) + HORIZON_SLACK)
                 save(best_plan, best_score, trials)
                 print(f"[{time.perf_counter() - started:5.0f}s, {trials} trials] best {best_score}, "
                       f"{len(best_plan)} launches", flush=True)
         if since_best >= args.stall:
-            current, current_score, since_best = best_plan, best_score, 0
+            current, current_score, current_trace, since_best = best_plan, best_score, best_trace, 0
             print(f"[{time.perf_counter() - started:5.0f}s] restart from best", flush=True)
     print(f"done: {trials} trials, best {best_score} with {len(best_plan)} launches; "
           f"{trials / (time.perf_counter() - started):.0f} trials/s", flush=True)

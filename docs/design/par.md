@@ -716,8 +716,70 @@ so no line of 21 turns or more could be found.
 does not finish. The answer then rests on them alone, still `exact_up_to` 0. The local horizon
 is `best + 3`, up to `--max-turns`. On 11-21, local search from the beam's line (28/18) with a
 31-turn horizon found **24/10** in 150 s. That is still 3 turns short of the people, whose own
-lines trim to 21/13 ("Human lines"). The opening search on 11-21 has not been run yet. Stored
-pars stay as they are (a live day's par never changes), so this helps days from now on.
+lines trim to 21/13 ("Human lines"). Stored pars stay as they are (a live day's par never
+changes), so this helps days from now on. The whole of `par_best` on 11-21 with the worker's
+settings, before the next section's changes (one machine of four cores, as the runner): the beam
+31/24 in 91 s, the first pass cut off at 1,804 s, the opening search **28/18** in 1,636 s, local
+search **24/10** in 60 s; about an hour, and still `exact_up_to` 0.
+
+## Faster passes: packed boards and a launch bound (2026-12-14)
+
+All read on the 48 stored puzzles (10-28 to 12-14), fetched with the board's publishable key, and
+their pars read through `sc_puzzle_par` with a claimed 1-turn result: 11 proved (all turns only,
+each within 2 turns of the floor), 37 the best line found; people beat 12 of them.
+
+**A launch bound.** A launch-limited pass (`--max-launches K`) knew only the floor, so a board that
+had spent its launches stayed in the frontier until its turn ran out. But with one rival, a rival
+system falls to nothing but a fleet of the searcher's landing on it, and each launch lands one
+fleet one lane on. So a board needs at least one launch for each rival system no fleet of its own
+is flying to, and at least the lane hops to the farthest one (`launches_needed`); with fewer left
+it is dropped. The same reasoning bounds an order set before it is stepped (`cannot_reach`): only
+the orders that fly to an uncovered rival system lower the first count, and the turn lowers the
+hops by at most one, so a set that leaves too few launches is never played. A forwarding rule
+changes none of it, since a rule fires only between two systems the searcher holds. A floor over
+paths of at most the launches left pruned not one more board (11-17 K = 4, 11-21 K = 4, layer for
+layer) and was taken out.
+
+**Packed boards.** A `GameState` cost about 160 µs to pickle and unpickle (5 KB, its rng's state
+among it); a tuple of what changes during a game (`pack`, `unpack`) costs about 3 µs. The frontier
+holds packed boards and the workers are sent and send back nothing else, so `--workers` pays at
+last ("What did not help" above had four workers slower than one): 11-17's K = 4 pass took 47 s
+on three workers against 146 s on one. `par_best` now runs its passes and proofs on `--workers`.
+Each board's rivals decide once and are handed to every child as `seat_orders`, and the turn's
+stream is reseeded once a board, not once a child.
+
+**Measured.**
+- *Nothing found changes.* Every puzzle at K ≤ 2, old code against new from the same bound (all
+  launch sizes, ships lost counted, 240 s each): the same answer on all 48. On 32 both finished;
+  on the other 16 the old code ran out of time, the new one finished in at most 12 s, and the
+  old one's best was the new one's exact answer.
+- *11-17, K ≤ 3 from 11/6, turn-first:* 183 s to 14 s on one process; the widest layer 105,907
+  boards to 1,591. The bound is nearly all of it; dropping a board the same board with no more
+  launches spent and no more lost already makes redundant (`drop_dominated`) takes off about 3%.
+- *11-17, K = 4:* finished in 146 s (one process); it had never finished. Bounding the order sets
+  before stepping them cut its depth 6 from 634,313 steps to 70,730, the boards kept unchanged.
+  K = 5 still outgrows 200,000 boards by depth 6.
+- *11-21, from the opening search's 24-turn bound:* no plan of 3 launches can reach marshal (the
+  root is dropped at once); K = 4 exact in 24 s, K = 5 exact in about 350 s on three workers.
+  K6_RESULT
+- *A full search over every order set* gains nothing from the bound, which needs a launch limit:
+  11-10's proof (floor 8, par 9) reached the same depth 5 in 300 s, about 15% faster on one
+  process. Proofs still finish only near the floor; four workers make each about three times as
+  long a search.
+
+**Local search twice as fast.** `par_local` kept no boards, so every trial played its plan from
+turn 0. A trial now plays on from the board of the first turn it changes, kept from the plan it was
+made from (`par_local.Trace`): the same trials in the same order (the ledgers match), 224 trials a
+second against 116 on 11-21. With 300 s instead of 60 from the opening search's 28/18 it found
+**23/10** on 11-21. From the beam's 31/24 it stalls: 600 s reached 29/6. Comparing plans by what
+the rival still holds one turn before the best (to give a plan credit for getting closer) did
+worse, 31/5, and was dropped.
+
+**The worker now** runs the passes, proofs and openings on the runner's four cores, goes on K by
+K up to 8 (`--patience 9`, so a pass that finds nothing does not stop it) until a pass does not
+finish, gives local search 300 s, and stops starting passes after `--deadline 7200` (`par_best`,
+counted per day; a rerun resumes), so that two days still fit the job's 300 minutes.
+FULL_RUN_RESULT
 
 ## Next, if it goes further
 
@@ -726,8 +788,11 @@ pars stay as they are (a live day's par never changes), so this helps days from 
   against the ships you can have by turn T would close part of the 4-turn gap between the floor
   and the best line. It must use the best-case combat ratio to stay sound.
 - **A relay as one decision.** Built (`--relays`, "Human lines"); it shortens lines but widens
-  layers, and on the puzzles measured a layer passes a million boards by K = 4 either way. What
-  is wanted first is a pass that fits K = 5 in memory.
+  layers, and on the puzzles measured a layer passed a million boards by K = 4 either way. The
+  launch bound and packed boards ("Faster passes") were measured without it; rerun the relay
+  measurement with them.
+- **A bound for the full search.** The launch bound needs a launch limit, so a proof still prunes
+  by the floor alone and finishes only within about two turns of it.
 - **Cheaper openings.** Successive halving (0.5 s each, then 2 s for the best third, then the
   wide beam for the best 100): on 10-30, 852 of 2,296 openings never won at all.
 - **Deterministic budgets.** The beam and the opening finishes are limited by time, so a slower

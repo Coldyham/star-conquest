@@ -5,7 +5,7 @@
     uv run python tools/par_best.py --last 14                      # the last 14 days' puzzles, dealt here
     uv run python tools/par_best.py --days 2026-11-03 2026-11-04 --kind board
     uv run python tools/par_best.py --daily FILE --start-k 3 --max-k 6 --k-budget 7200
-    uv run python tools/par_best.py --daily FILE --workers 6              # opening search on 6 cores
+    uv run python tools/par_best.py --daily FILE --workers 6              # passes and openings on 6 cores
 
 For each setup, in order:
 
@@ -29,7 +29,7 @@ For each setup, in order:
    covers only plans of at most K launches, but the best human line on a day used 9 (most of them
    relays), and a beam ranks an opening badly when its payoff comes later. So `par_open` enumerates
    every ``--open-depth``-turn opening (`strike` sends) and finishes each with a cheap beam, then
-   redoes the best ``--refine`` with a wide one (``--workers`` processes); `par_local` then trims the
+   redoes the best ``--refine`` with a wide one; `par_local` then trims the
    best line by local search over whole plans. These find lines and prove nothing. The K passes
    after them start from the better bound.
 
@@ -69,6 +69,7 @@ from tools import par_open as po
 from tools import par_search as ps
 
 RESULTS = ROOT / "results" / "par" / "best"
+MIN_PASS = 30.0   # seconds: under --deadline, a pass or proof with less left is not started
 
 
 # --------------------------------------------------------------------------- #
@@ -140,11 +141,12 @@ def beam_stage(cfg: Settings, seed: int, width: int, budget: float, best_path: P
 
 
 def pass_args(day_file: Path, k: int, first: int, bound: tuple[float, float], args: argparse.Namespace,
-              out_dir: Path, turn_only: bool | None = None) -> list[str]:
-    """The ``par_exhaustive`` command line for the pass over plans of at most ``k`` launches."""
+              out_dir: Path, turn_only: bool | None = None, budget: float | None = None) -> list[str]:
+    """The ``par_exhaustive`` command line for the pass over plans of at most ``k`` launches
+    (``budget`` seconds, ``--k-budget`` by default)."""
     argv = ["--daily", str(day_file), "--levels", args.levels, "--max-launches", str(k),
-            "--from-launches", str(first), "--workers", "1", "--seed-budget", "1",
-            "--budget", str(args.k_budget), "--max-frontier", str(args.max_frontier),
+            "--from-launches", str(first), "--workers", str(getattr(args, "workers", 1)), "--seed-budget", "1",
+            "--budget", str(args.k_budget if budget is None else budget), "--max-frontier", str(args.max_frontier),
             "--max-turns", str(args.max_turns), "--results-dir", str(out_dir)]
     if args.turn_first if turn_only is None else turn_only:
         argv.append("--turn-only")
@@ -251,11 +253,13 @@ def verdict(summary: dict, k_rows: list[dict], proof_rows: list[dict], args: arg
 
 
 def proof_args(day_file: Path, splits: bool, bound: tuple[float, float], args: argparse.Namespace,
-               out_dir: Path) -> list[str]:
+               out_dir: Path, budget: float | None = None) -> list[str]:
     """The ``par_exhaustive`` command line for the plain search over every order set (no launch
-    limit), with or without sends down two lanes at once."""
-    argv = ["--daily", str(day_file), "--levels", args.levels, "--workers", "1", "--seed-budget", "1",
-            "--budget", str(args.proof_budget), "--max-frontier", str(args.max_frontier),
+    limit), with or without sends down two lanes at once (``budget`` seconds, ``--proof-budget``
+    by default)."""
+    argv = ["--daily", str(day_file), "--levels", args.levels, "--workers", str(getattr(args, "workers", 1)),
+            "--seed-budget", "1",
+            "--budget", str(args.proof_budget if budget is None else budget), "--max-frontier", str(args.max_frontier),
             "--max-turns", str(args.max_turns), "--results-dir", str(out_dir)]
     if splits:
         argv += ["--splits", "--max-branch", "100000000"]
@@ -369,6 +373,14 @@ def solve(name: str, data: dict, args: argparse.Namespace, source: Path | None =
     day_file.write_text(json.dumps(data))
     cfg = Settings.from_dict(data["settings"])
     assert cfg.seed is not None
+    started = time.perf_counter()
+
+    def left(budget: float) -> float:
+        """``budget``, cut to what ``--deadline`` leaves of this run (counted from its start)."""
+        if not args.deadline:
+            return budget
+        return max(0.0, min(budget, args.deadline - (time.perf_counter() - started)))
+
     rows = read_rows(ledger)
     best: tuple[float, float] = (math.inf, math.inf)
     exact_up_to = 0
@@ -409,10 +421,14 @@ def solve(name: str, data: dict, args: argparse.Namespace, source: Path | None =
         for splits in ([False, True] if args.proof_splits else [False]):
             row = proofs.get((when, splits))
             if not settled(row, args.proof_budget, args.max_frontier):
+                budget = left(args.proof_budget)
+                if budget < MIN_PASS:
+                    break
                 kind = "with two-lane splits" if splits else "one lane per system per turn"
                 row = {"stage": "proof", "splits": splits, "when": when, "turn_only": args.turn_first,
-                       "budget": args.proof_budget, "max_frontier": args.max_frontier,
-                       **run_pass(name, proof_args(day_file, splits, best, args, work / f"proof{int(splits)}"),
+                       "budget": budget, "max_frontier": args.max_frontier,
+                       **run_pass(name, proof_args(day_file, splits, best, args, work / f"proof{int(splits)}",
+                                                   budget),
                                   work / f"proof{int(splits)}", best, out_dir,
                                   f"every order set, {kind}")}
                 append(ledger, row)
@@ -449,10 +465,14 @@ def solve(name: str, data: dict, args: argparse.Namespace, source: Path | None =
     for index, (first, k) in enumerate(ks):
         row = spent.get((first, k))
         if not settled(row, args.k_budget, args.max_frontier):
+            budget = left(args.k_budget)
+            if budget < MIN_PASS:
+                stopped = f"out of time (--deadline {args.deadline:.0f}s) before the pass for K = {k}"
+                break
             pass_dir = work / f"k{k}"
             row = {"stage": "k", "k": k, "first": first, "turn_only": args.turn_first,
-                   "budget": args.k_budget, "max_frontier": args.max_frontier,
-                   **run_pass(name, pass_args(day_file, k, first, best, args, pass_dir), pass_dir, best,
+                   "budget": budget, "max_frontier": args.max_frontier,
+                   **run_pass(name, pass_args(day_file, k, first, best, args, pass_dir, budget=budget), pass_dir, best,
                               out_dir, f"plans of at most {k} launch orders (from {first})")}
             append(ledger, row)
             print(f"{name}: K = {k}: {row['turn']}/{row['lost']}"
@@ -549,8 +569,13 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--refine", type=int, default=100, help="the best N openings are then redone widely (0: skip)")
     ap.add_argument("--refine-width", type=int, default=100)
     ap.add_argument("--refine-budget", type=float, default=40.0)
-    ap.add_argument("--workers", type=int, default=1, help="processes for the opening search (the K passes use one)")
+    ap.add_argument("--workers", type=int, default=1,
+                    help="processes for the opening search, each K pass and each proof (a pass's result "
+                         "does not depend on the count)")
     ap.add_argument("--local-seconds", type=float, default=60.0, help="local search from the best line (0: skip)")
+    ap.add_argument("--deadline", type=float, default=0.0,
+                    help="seconds for one setup in all (0: none): each pass and proof gets what is left, "
+                         "up to its own budget, and none is started with under 30 s; a rerun resumes")
     ap.add_argument("--max-frontier", type=int, default=1_000_000, help="boards kept per layer in a pass")
     ap.add_argument("--max-turns", type=int, default=120)
     ap.add_argument("--results-dir", type=Path, default=RESULTS)
