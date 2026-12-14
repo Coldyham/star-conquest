@@ -942,6 +942,7 @@ textarea:focus, input:focus, select:focus {
   line-height: 2;
   text-transform: uppercase;
 }
+.hint:empty { display: none; }
 
 button {
   align-self: flex-start;
