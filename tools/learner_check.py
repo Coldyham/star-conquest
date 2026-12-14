@@ -49,13 +49,14 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
 import math
 import random
 import statistics
 import sys
 import time
 from collections import defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -257,6 +258,11 @@ METRICS = ("brier", "mse", "waste", "miss")
 SEPARATION_TURN = 60
 SEPARATION_RATIOS = (1.0, 1.5, 2.0)
 HUMAN = "human"
+HUMAN_REWOUND = "human:rewound"   # a turn the person played again after Undo or a rewind
+POOL_WEIGHT = 4.0           # pseudo-strikes the prior is worth in `pooled`'s multiplier
+PEOPLE = 1.25               # the person's multiplier at the end of a posted game, median (2026-12-14)
+LOG_RESULTS = ROOT / "results" / "learner-check"
+REWOUND_SINCE = "2026-11-20"     # logs from then on carry the take-back mark
 SMALL_MAP = 11              # --logs reports maps of this many systems or fewer apart
 EPS = 1e-3
 
@@ -440,9 +446,9 @@ def score_log(log: replay.GameLog):
     next to them predicts their launches at it, scored against the log."""
     watcher = Watcher()
     human = replay.HUMAN_SEAT
-    label_of = {human: HUMAN}
     first_contact: dict[int, int] = {}
     sums: dict = defaultdict(lambda: defaultdict(float))
+    pool = [0.0, 0.0]       # strikes the person made, strikes the prior expected
 
     def on_turn(state):
         watcher.see(state)
@@ -452,6 +458,10 @@ def score_log(log: replay.GameLog):
             return
         owner_before = {sid: s.owner_id for sid, s in state.systems.items()}
         actual = {human: [o for o in log.orders_for(i) if o.owner_id == human]}
+        label_of = {human: HUMAN_REWOUND if log.turn_was_rewound(i) else HUMAN}
+        m = (pool[0] + POOL_WEIGHT) / (pool[1] + POOL_WEIGHT)
+        warm = (pool[0] + POOL_WEIGHT * PEOPLE) / (pool[1] + POOL_WEIGHT)
+        offered: list = []
         guesses = None
         for pid in sorted(state.players):
             if (pid == human or state.players[pid].is_neutral or state.is_defeated(pid)
@@ -463,19 +473,29 @@ def score_log(log: replay.GameLog):
                 guesses = {name: _bot_guess(state, human, name) for name in GUESSES}
             for name, guess in guesses.items():
                 preds[name] = {k: guess.get(k, (0.0, 0.0)) for k in preds["none"]}
-            _score(sums, preds, _came(actual, owner_before, pid), label_of,
-                   _bucket(i - first_contact[pid]))
+            preds["pooled"] = {k: (min(1.0, m * p), ships) for k, (p, ships) in preds["prior"].items()}
+            preds["warm"] = {k: (min(1.0, warm * p), ships) for k, (p, ships) in preds["prior"].items()}
+            preds["scaled"] = {k: (min(1.0, PEOPLE * p), ships) for k, (p, ships) in preds["prior"].items()}
+            came = _came(actual, owner_before, pid)
+            _score(sums, preds, came, label_of, _bucket(i - first_contact[pid]))
+            offered += [(1.0 if came.get(k, 0) > 0 else 0.0, p) for k, (p, _) in preds["prior"].items()]
+        for y, p in offered:
+            pool[0] += y
+            pool[1] += p
 
     state, settings = replay.reconstruct(log, on_turn=on_turn)
     seats = {pid: (HUMAN if pid == human else p.ai_strategy)
              for pid, p in state.players.items() if not p.is_neutral}
     return {"seed": log.match_id, "cell": "small" if settings.nodes <= SMALL_MAP else "large",
             "turns": state.turn, "sums": {k: dict(v) for k, v in sums.items()},
-            "separation": _describe(watcher.models(state), seats), "raw": []}
+            "separation": _describe(watcher.models(state), seats), "raw": [],
+            "created": str(log.created_at)[:10], "hand": log.hand_turns,
+            "rewound": sum(log.turn_was_rewound(t) for t in range(log.turn_count)),
+            "multiplier": round((pool[0] + POOL_WEIGHT) / (pool[1] + POOL_WEIGHT), 4)}
 
 
 def report_humans(games) -> None:
-    predictors = (*PREDICTORS, *GUESSES)
+    predictors = (*PREDICTORS, "pooled", *GUESSES)
     for label, group in (("all maps", games),
                          (f"{SMALL_MAP} systems or fewer", [g for g in games if g["cell"] == "small"]),
                          (f"more than {SMALL_MAP}", [g for g in games if g["cell"] == "large"])):
@@ -488,7 +508,7 @@ def report_humans(games) -> None:
         for metric, fmt in (("brier", "{:>9.4f}"), ("mse", "{:>9.1f}"),
                             ("waste", "{:>9.2f}"), ("miss", "{:>9.2f}")):
             print(f"  {metric:<8}" + "".join(fmt.format(rs[p][metric]) for p in predictors))
-        warm = ("prior", "learner", *GUESSES)
+        warm = ("prior", "learner", "pooled", *GUESSES)
         print(f"  warm-up, brier {' / '.join(warm)}, since first contact:")
         for lo, _hi in WARMUP:
             b = _bucket(lo)
@@ -499,7 +519,7 @@ def report_humans(games) -> None:
         for metric in ("brier", "mse"):
             print(f"    {metric:<6}" + "  ".join(
                 _interval(base, *_diff_ci(group, "learner", base, metric), metric)
-                for base in ("none", "all", "prior", "knower")))
+                for base in ("none", "all", "prior", "pooled", "knower")))
         print("  each guess minus knower's, 95% interval over games (negative is better):")
         for metric in ("brier", "mse"):
             print(f"    {metric:<6}" + "  ".join(
@@ -741,23 +761,89 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _encode(game: dict) -> dict:
+    return {**game, "sums": [[*k, v] for k, v in game["sums"].items()]}
+
+
+def _decode(row: dict) -> dict:
+    return {**row, "sums": {tuple(x[:3]): x[3] for x in row["sums"]}}
+
+
+def _players() -> dict[str, int]:
+    """match_id -> the user id that posted it, from the board's public scores."""
+    from tools.config_census import public_rows
+    return {r["match_id"]: r["user_id"]
+            for r in public_rows("scores", "select=match_id,user_id&match_id=not.is.null")}
+
+
 def main_logs(args) -> int:
+    """Score each log in a worker, one JSON line per log in
+    `results/learner-check/<source>.jsonl` as it finishes; a rerun scores only
+    the logs not yet there, then reports on the whole file."""
     _init()
     if "sc_model_actuary" not in sys.modules or "sc_model_knower" not in sys.modules:
         print("not loaded: models/actuary.py or models/knower.py", file=sys.stderr)
         return 2
-    logs = load_logs(args.logs, args.min_hand)
+    LOG_RESULTS.mkdir(parents=True, exist_ok=True)
+    out = LOG_RESULTS / f"{args.logs}.jsonl"
+    done = {json.loads(line)["seed"] for line in out.open()} if out.exists() else set()
+    logs = [log for log in load_logs(args.logs, args.min_hand) if log.match_id not in done]
+    print(f"{len(done)} logs already scored, {len(logs)} to go", flush=True)
     started = time.time()
-    games = []
-    with ProcessPoolExecutor(max_workers=args.jobs, initializer=_init) as pool:
-        for i, game in enumerate(pool.map(score_log, logs), 1):
-            games.append(game)
-            print(f"  {i}/{len(logs)} logs · {time.time() - started:.0f}s", end="\r", flush=True)
-    print(f"{len(games)} {args.logs} logs with {args.min_hand}+ hand turns, "
-          f"in {time.time() - started:.0f}s")
+    with ProcessPoolExecutor(max_workers=args.jobs, initializer=_init) as pool, out.open("a") as f:
+        futures = [pool.submit(score_log, log) for log in logs]
+        for i, fut in enumerate(as_completed(futures), 1):
+            f.write(json.dumps(_encode(fut.result())) + "\n")
+            f.flush()
+            print(f"  {i}/{len(logs)} logs · {time.time() - started:.0f}s", flush=True)
+    games = [_decode(json.loads(line)) for line in out.open()]
+    if args.logs == "public":
+        player = _players()
+        for g in games:
+            g["player"] = player.get(g["seed"])
+    print(f"{len(games)} {args.logs} logs with {args.min_hand}+ hand turns")
     report_humans(games)
+    report_splits(games)
     separation(games, "at the end of each log")
     return 0
+
+
+SPLIT_PREDICTORS = ("none", "prior", "scaled", "learner", "pooled", "warm", "knower")
+
+
+def report_splits(games) -> None:
+    """Brier by predictor on slices of the logs: by player, by the take-back
+    mark (only games played since it was written), and the pooled multiplier
+    against the prior and memory."""
+    rewound = [g for g in games if g.get("created", "") >= REWOUND_SINCE]
+    slices = [("all", games, None)]
+    for pl in sorted({g.get("player") for g in games} - {None}):
+        group = [g for g in games if g.get("player") == pl]
+        if len(group) >= 20:
+            slices.append((f"player {pl}", group, None))
+    slices += [(f"since {REWOUND_SINCE}, clean turns", rewound, {HUMAN}),
+               (f"since {REWOUND_SINCE}, replayed turns", rewound, {HUMAN_REWOUND}),
+               (f"before {REWOUND_SINCE}", [g for g in games if g.get("created", "") < REWOUND_SINCE], None)]
+    print("\n=== Brier by slice (pairs, strike rate, then each predictor)")
+    print(f"  {'slice':<36}{'games':>6}{'pairs':>8}{'rate':>7}" + "".join(f"{p:>9}" for p in SPLIT_PREDICTORS))
+    for label, group, bots in slices:
+        rs = {p: _rates(_total(group, p, bots)) for p in SPLIT_PREDICTORS}
+        print(f"  {label:<36}{len(group):>6}{rs['none']['pairs']:>8.0f}{rs['none']['rate']:>7.3f}"
+              + "".join(f"{rs[p]['brier']:>9.4f}" for p in SPLIT_PREDICTORS))
+    print("\n  minus the prior, 95% interval over games (negative is better):")
+    for label, group, bots in slices:
+        print(f"  {label:<36}" + "  ".join(
+            _interval(a, *_diff_ci(group, a, "prior", "brier", bots), "brier")
+            for a in ("learner", "pooled", "warm", "scaled")))
+    ms = sorted(g["multiplier"] for g in games if "multiplier" in g)
+    if ms:
+        q = statistics.quantiles(ms, n=4)
+        print(f"\n  the person's pooled multiplier at the end of a game: quartiles "
+              f"{q[0]:.2f} / {q[1]:.2f} / {q[2]:.2f} over {len(ms)} games")
+        for pl in sorted({g.get("player") for g in games} - {None}):
+            mp = [g["multiplier"] for g in games if g.get("player") == pl]
+            if len(mp) >= 20:
+                print(f"    player {pl}: median {statistics.median(mp):.2f} over {len(mp)}")
 
 
 if __name__ == "__main__":
