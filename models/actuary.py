@@ -203,11 +203,9 @@ COST_LOOK_MS = 0.025
 LEARN_REACH = 8.0           # a rival garrison next door strikes whole at min(1, this times
                             # its learned chance of striking a garrison of ours that thin)
 NODE_CAP = 512              # boards remembered, least recently used dropped first
-# Temporary arms of Style: Learning (docs/design/learning.md, "What to try next");
-# both off plays exactly as before.
-LEARN_EXPOSURE = False      # arm 1: a source's chance compounded over the turns it
-                            # could strike, 1 - prod(1 - curve), in place of the clip
-LEARN_POOLED = False        # arm 2: a rival's curve is the prior times one multiplier
+# A temporary arm of Style: Learning (docs/design/learning.md, "Arms 1 and 2");
+# off plays exactly as before.
+LEARN_POOLED = False        # a rival's curve is the prior times one multiplier
 POOL_WEIGHT = 4.0           # pseudo-strikes the prior is worth in that multiplier
 RATIO_BINS = 31             # a ratio in tenths; the last bin is 3.0 and up
 PRIOR_WEIGHT = 4.0          # observations the prior is worth, per bin
@@ -742,22 +740,16 @@ class _Ledger:
             quickest = min(d for d, _, _ in sources)
             own = self._own_relief(sid, lines, quickest if SELF_RELIEF_REACTS else None)
         worst = 0.0
-        spared = [1.0] * len(sources)     # LEARN_EXPOSURE: chance each has not struck yet
         for t in range(1, H + 1):
-            held = max(ships[t] * config.DEFENDER_ADVANTAGE, 0.5)
-            if LEARN_EXPOSURE:
-                for i, (d, n_owners, n_ships) in enumerate(sources):
-                    if t >= d and n_owners[t - d] == rival and n_ships[t - d] > 0 and owners[t] == pid:
-                        spared[i] *= 1.0 - curve[_ratio_bin(n_ships[t - d] / held)]
             if owners[t] != pid:
                 continue
+            held = max(ships[t] * config.DEFENDER_ADVANTAGE, 0.5)
             stands = ships[t] + (own[t] if own else 0.0)
             items = []
-            for i, (d, n_owners, n_ships) in enumerate(sources):
+            for d, n_owners, n_ships in sources:
                 if t >= d and n_owners[t - d] == rival and n_ships[t - d] > 0:
                     n = n_ships[t - d]
-                    p = (1.0 - spared[i] if LEARN_EXPOSURE
-                         else min(1.0, LEARN_REACH * curve[_ratio_bin(n / held)]))
+                    p = min(1.0, LEARN_REACH * curve[_ratio_bin(n / held)])
                     if p > 0.0:
                         items.append((n, p))
             if not items or sum(n for n, _ in items) / self.advantage <= stands:

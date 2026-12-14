@@ -35,9 +35,7 @@ from tools.sweep import BUDGET_SCALE, Seat, parse_cell, play_duel
 OUT = ROOT / "results" / "learning-arms" / "games.jsonl"
 ARMS = {
     "stock": {},
-    "exposure": {"LEARN_EXPOSURE": True},
     "pooled": {"LEARN_POOLED": True},
-    "both": {"LEARN_EXPOSURE": True, "LEARN_POOLED": True},
 }
 OPPONENTS = {"marshal": ("marshal", None), "knower Off": ("knower", 0.0),
              "actuary Field": ("actuary", 1.0)}

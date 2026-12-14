@@ -764,10 +764,12 @@ with `tools/learning_humans.py`, which costs nothing.
    then matters, so the memory can act where the person actually differs from
    the prior, and the K sweep's lesson (below 6 it thins and is punished) is
    kept by the compounding rather than a constant.
+   *Built and measured 2026-12-14: worse against marshal; removed (below).*
 2. **One multiplier per rival, pooled over the bins.** As measured above, with
    the binned counts kept for `tools/learner_check.py` and the Playstyle
    panel. Cheap, and the first arm to run, since the posted-game score already
    favours it. It would also let a bot's seat be read within a game.
+   *Built and measured 2026-12-14: level with stock against the roster (below).*
 3. **The pressed row, again, with 1.** It leaned better alone ("Five more
    arms"); with the clip gone the pressed prior (0.08 against 0.04 at low
    ratios) is read where it differs.
@@ -823,3 +825,54 @@ risk multiplier on a system whose income is far above the board's mean, and a
 pull that sends ships to a rich system rather than to a contested one. Maps
 here are generated, so the cells vary only the home systems; a hand-drawn map
 with a rich interior is not covered.
+
+## Arms 1 and 2, built and measured (2026-12-14)
+
+The first two of "What to try next", built as temporary flags in
+`models/actuary.py` and duelled with `tools/learning_arms.py`, which records
+each game as it finishes (`results/learning-arms/games.jsonl`).
+
+- **Exposure (arm 1, `LEARN_EXPOSURE`).** In `_learned_shortfall`, a rival
+  source's chance of having struck by turn t is 1 - prod(1 - curve), over every
+  turn from its lane length to t on which it holds ships and we hold the
+  system, each at the ratio of its ships to our garrison that turn. This
+  replaces min(1, `LEARN_REACH` x curve).
+- **Pooled (arm 2, `LEARN_POOLED`).** A rival's curve is the prior's (player
+  target, unpressed) times one multiplier, (strikes seen on player targets + 4)
+  / (strikes the prior expected there + 4), capped at 1. The binned counts are
+  still kept, for `tools/learner_check.py` and the Playstyle readings.
+
+**How.** Each of stock, exposure, pooled and both played every (cell,
+opponent, seed, seating): fresh seeds 13001-13200, both seatings, 18 and 40
+systems at 6 ly/turn, against marshal, knower Off and actuary Field; 2,400
+games an arm, 9,600 in all, 1.8 worker-hours. An undecided game at 600 turns
+is a loss for both (258). **The gate, set before the run**, was the one in
+"Memory off": an arm passes at z ≥ +2 pooled against some opponent with none
+at z ≤ -2, and fails at z ≤ -2 against any.
+
+    win rate        marshal   knower Off   actuary Field
+    stock            64.4%      95.0%        48.4%
+    exposure         60.4%      95.4%        45.2%
+    pooled           65.6%      93.9%        50.5%
+    both             60.1%      94.8%        46.4%
+
+    arm vs stock, pooled over cells   marshal              knower Off          actuary Field
+    exposure                          +63 / -95  z -2.55   +18 / -15  z +0.52  +75 / -100 z -1.89
+    pooled                            +52 / -42  z +1.03   +6 / -15   z -1.96  +53 / -36  z +1.80
+    both                              +63 / -97  z -2.69   +19 / -21  z -0.32  +85 / -101 z -1.17
+
+**Exposure fails, alone and with pooled.** It is worse against marshal (z
+-2.36 at 40 systems, -1.29 at 18) and leans worse against Field. Compounding
+reads a source next door as a small chance on the first turn (0.15 at ratio
+1.5, where the clip says certain), so Learning thins where marshal's counter-punch
+lands, the K sweep's lesson again: under the roster, near-certain caution at
+short range is what pays. The flag is removed.
+
+**Pooled is inconclusive: neither passes nor fails.** It leans better against
+Field (z +2.53 at 40 systems, +1.80 pooled) and marshal (+1.03), and leans worse
+against knower Off (-1.96, on 21 games that differ, at a 95% win rate). Against
+the roster the multiplier sits near 1 by construction, since the prior was
+fitted on it, and 197 of 800 games against knower Off were identical move for
+move. Its case is people, where it predicts as well as the binned memory and
+better early and on short games ([`learner.md`](learner.md), "Again, on 989
+games and two players"). The flag stays off, pending the author's call.
