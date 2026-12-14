@@ -160,8 +160,47 @@ be dealt, the shape how they are joined.
   (*In the game*); if a shaped link is too slow there, it could default to
   `LINK_ROUNDS - 1`. The second deal's retries cost no probe games.
 - **Lives** ride the same way (`lives` in the link, `--lives`), written into
-  the file and left out of `gid`. No shape has a dead end, so no generated
-  stage grants a bonus life.
+  the file and left out of `gid`. No shape has a dead end of its own; a bonus
+  stage (below) is the only generated stage that grants a life.
+
+## Bonus stages (built 2026-12-14)
+
+Before these, a generated gauntlet offered no way to win a life: lives are
+granted by a dead end (`gauntlet.grants_life`), and no shape has one. A bonus
+stage is a run option beside `shape`, `bonus` (every how many columns), never a
+`dealer.Spec` field, and works on every shape, a line included.
+
+- **Where:** off every `bonus`th column (`gauntletgen.bonus_columns`: with 2
+  and six columns, off columns 2 and 4), **never off the last**, which is the
+  goal: a lane out of it would stop it being one. 0, the default, is none.
+- **Behind a gated lane, never a plain one.** A dead end reached by a plain
+  lane is a goal (`gauntlet.goals`), and winning it would end the run. So each
+  stage of the column has a lane to it gated at **that stage's fastest probe
+  win** (plus the slack), the tutorial's pattern (Long odds behind The hunt).
+  The gate is not hidden: the point is a life on offer, and its locked row
+  says what opens it. With `targets` "fastest" the gate is the stage's own
+  target; with "slowest", or none, it is a tighter bar. A missed gate can be
+  replayed for a life as any gate can (`run.gates_left`), so trying for a
+  bonus is a gamble, as it should be.
+- **It grants a life by default** (a dead end), once per run, won within its
+  own target where it has one; its briefing says so.
+- **As hard as the column after it**: `pick_bonus` takes the unused candidate
+  nearest the next column's point on `pick_shape`'s ranking (the hardest
+  usable past the last), so a life is earned a step up from where it hangs.
+  It is picked after every column, so it never takes a column's map.
+- **Dealt for, not left over.** Each round ends with one more deal per bonus
+  column, at the next column's depth (`candidates`), so the bonuses have
+  candidates of their own; a run settles only once every bonus is filled
+  (`settled`). With no bonus nothing more is dealt and every draw is as before.
+- **The file** lists a bonus after the column it is drawn in (one past its
+  source, so `gauntlet.layout` puts it below that column's stages), titled
+  "Stage 3 bonus" after the column it hangs off.
+- **`gid` hashes `bonus` only when set**, so every link made before keeps its
+  gauntlet's id. Asked for on the board's form (a number beside Shape, with a
+  note saying how many it makes; counted in `stageCount`, so in the form's game
+  estimate), by `job_from_link` (anything but an int is 0, clamped to
+  `BONUS_MAX`), and by `tools/gauntlet_gen.py --bonus N`, kept in the ledger's
+  header and its `pick` line.
 
 ## The benchmark
 

@@ -486,7 +486,7 @@ function playFilm(film, view, before) {
 
 const GAME_ACTIONS = new Set(["toggle_play", "toggle_autoplay", "toggle_fast_forward", "toggle_route", "restart", "retry",
   "undo", "hint", "take_hint", "toggle_history", "rewind", "rewind_confirmed", "quit", "quit_confirmed", "share", "leaderboard", "next_stage",
-  "run_retry", "run_list", "campaign_play"]);
+  "run_retry", "run_give_up", "run_list", "campaign_play", "download"]);
 
 async function actOn(action) {
   if (action === null || action === undefined) return;
@@ -791,7 +791,7 @@ async function key(event) {
   if (away() || !game.view || event.ctrlKey || event.metaKey || event.altKey) return;
   if (game.modal) {
     const k = event.key.toLowerCase();
-    if (k === "y" || k === "enter") $("modal").querySelector(".btn.amber").click();
+    if (k === "y" || k === "enter") $("modal").querySelector(".grid .btn").click();
     else if (k === "n" || k === "escape") $("modal").querySelector(".btn.green").click();
     event.preventDefault();
     return;

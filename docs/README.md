@@ -54,7 +54,8 @@ grows past that, split it by topic and update this page and `sections.md`.
 | [`design/gauntlet.md`](design/gauntlet.md) | Gauntlets and the tutorial: the format, board-made gauntlets, stage targets, lanes and the graph view, runs, carry-over |
 | [`design/gauntlet-gen.md`](design/gauntlet-gen.md) | Generated gauntlets: the spec, dealing and probing, where it runs, the generate form |
 | [`design/leaderboard.md`](design/leaderboard.md) | The offline bot column, checked scores, watching a replay, versioning, playstyle readings, one site with templated pages |
-| [`design/campaign.md`](design/campaign.md) | The weekly campaign: crowns, embargoes, the grace period, campaign fleets (decided against) |
+| [`design/campaign.md`](design/campaign.md) | The weekly campaign: crowns, embargoes, the grace period |
+| [`design/campaign-fleets.md`](design/campaign-fleets.md) | Campaign fleets: real-time lanes on the meta-map (decided against) |
 | [`design/daily.md`](design/daily.md) | The daily challenge: the spec, systems by weekday, ship speed fitted to the map, made by the worker, storage, in the game and on the board; the daily puzzle |
 | [`design/other-games.md`](design/other-games.md) | Features from other games (proposed): layers on top and mechanics behind default-off settings |
 | [`design/setup-families.md`](design/setup-families.md) | Grouping setups on the board: pace and the family tree |
@@ -103,7 +104,7 @@ records under `results/`; the argparse ones take `--help`, and each module docst
 | `gen_bot_stops.py` | Regenerate the board's `bot-stops.mjs` | bot-families.md |
 | `win_turns.py` | Turns to win; `--label NEW --base OLD` pairs two trees | win-turns.md |
 | `puzzle_bench.py` | Turns to win on the stored and dealt daily puzzles; `--set` a bot constant, `--tree` another checkout, `--base` pairs two | council.md |
-| `candidate_bench.py` | A bot as one more knower candidate, paired | knower.md, council.md |
+| `candidate_bench.py` | A bot (or its seat's `AiParams` tweaked) as one more knower candidate, paired, in wins and turns | knower.md, council.md |
 | `pileup_bench.py`, `bait_bench.py` | knower's pile-up pricing; Search offered bait openings | knower.md |
 | `mp_tactics.py`, `guard_census.py` | marshal's multiplayer tactics; is the guard a pool | marshal.md |
 | `coupling_census.py` | Which marshal constants share decisions | marshal-joint.md |
@@ -112,6 +113,7 @@ records under `results/`; the argparse ones take `--help`, and each module docst
 | `learner_check.py` (`--logs public`) | actuary's rival model vs the roster or posted human games | learner.md |
 | `human_habits.py` | How people play vs roster self-play | learner.md |
 | `bait_census.py` | Thinned frontier systems in the posted games: bit, held, bounced back, by seat | council.md |
+| `learning_arms.py` | Paired duels of Learning against its temporary arms (flags in `models/actuary.py`), recorded and resumed | learning.md |
 | `learning_humans.py` | Learning against the person in posted games: fate, Field counterfactual, what the memory read; `--baseline`, `--private` | learning.md |
 | `evo_bench.py`, `evo_train.py` (`--with cma`), `evo_probe.py`, `evo_losses.py` | evolved's gate, training and diagnosis | evolved.md |
 | `par_search.py` | Par search on a map (local only) | par.md |
@@ -119,7 +121,7 @@ records under `results/`; the argparse ones take `--help`, and each module docst
 | `par_best.py` | The blend: a beam bound, launch-limited passes (turn-first) and a proof where it can finish, then an opening search and local search, then more passes; resumable, batch over days (local only) | par.md |
 | `par_open.py` | Every opening of a few turns, each finished by a beam, the best redone widely (local only; a `par_best` stage) | par.md |
 | `par_local.py` | Local search over whole plans from a saved line: trims launches and ships lost (local only; a `par_best` stage) | par.md |
-| `par_exhaustive.py` | Exhaustive search for the best score on a small setup: every order set, or every plan of up to K launches; `--turn-only`, checkpoints (local only) | par.md |
+| `par_exhaustive.py` | Exhaustive search for the best score on a small setup: every order set, or every plan of up to K launches; `--turn-only`, `--relays`, checkpoints (local only) | par.md |
 | `puzzle_par.py` | Each stored daily puzzle's par (`par_best` on its own settings) into `puzzle_pars`, only ever improved; the hourly worker's `puzzle-par` job | daily.md, par.md |
 | `seat_play.py` | Play a posted map's seat by hand | seat-play.md |
 | `gauntlet_check.py`, `gauntlet_gen.py`, `gauntlet_pool_bench.py` | The tutorial rises in difficulty; deal, probe and pick a gauntlet; the probe pool | gauntlet.md, gauntlet-gen.md |

@@ -80,12 +80,6 @@ export const PLAYER_COUNTS = [2, 3, 4, 5, 6];
 // and anything longer is a paste accident.
 const MAX_QUERY = 40;
 
-// Most of a player's maps listed by key in one `not.in` — a game_key is 16
-// hex characters, so this keeps the query string well under any proxy's URL
-// limit. Past it, the page drops the rest of what it already knows was played
-// as rows arrive (`unplayedBy` in home.mjs).
-export const MAX_EXCLUDED = 300;
-
 /**
  * "group=config" and "group=family" only mean something above a single
  * config's own game list, so a `config` filter always falls back to the
@@ -117,6 +111,7 @@ export function filtersFromParams(params) {
     botlead: params.get("botlead") === "1",
     unplayed: params.get("unplayed") === "1",
     campaign: params.get("campaign") === "1",
+    improve: params.get("improve") === "1",
   };
   const sort = params.get("sort");
   const known = SORTS[viewKind(filters)].some((s) => s.value === sort);
@@ -145,6 +140,7 @@ export function urlFor(filters) {
   if (filters.botlead) params.set("botlead", "1");
   if (filters.unplayed) params.set("unplayed", "1");
   if (filters.campaign) params.set("campaign", "1");
+  if (filters.improve) params.set("improve", "1");
   const qs = params.toString();
   return qs ? `index.html?${qs}` : "index.html";
 }
@@ -152,7 +148,8 @@ export function urlFor(filters) {
 /** True when anything narrows the list (a sort, its direction or the grouping does not). */
 export function isFiltered(filters) {
   return Boolean(filters.config || filters.bot || filters.q || filters.players || filters.mode ||
-    filters.fog || filters.contested || filters.botlead || filters.unplayed || filters.campaign);
+    filters.fog || filters.contested || filters.botlead || filters.unplayed || filters.campaign ||
+    filters.improve);
 }
 
 /**
@@ -184,27 +181,29 @@ export function searchClause(q, kind) {
 
 const quoted = (keys) => keys.map((key) => encodeURIComponent(`"${key}"`)).join(",");
 
-/** `not.in.("a","b")` over a player's own maps, capped at MAX_EXCLUDED. */
-function notIn(keys) {
-  return `not.in.(${quoted(keys.slice(0, MAX_EXCLUDED))})`;
-}
-
 /**
  * The list query for a view: `{kind, query}`, where kind is "game" or
- * "config". `played` is the game_keys this browser's player has a score on,
- * newest first — only read when `filters.unplayed` is set. `nodes` is this
- * week's campaign maps' game_keys (a handful), read when `filters.campaign`
- * is; a week with none on the board matches nothing rather than everything.
- * The per-map-only filters (contested, bot leads, unplayed, campaign) are
- * dropped on the grouped view: a config has no single record to be contested
- * or led, and is never itself a campaign node.
+ * "config". `nodes` is this week's campaign maps' game_keys (a handful), read
+ * when `filters.campaign` is; a week with none on the board matches nothing
+ * rather than everything. `me` is this browser's player's users.id, read by
+ * "Unplayed by me" and "Can improve"; without one (a name with no score yet)
+ * every map is unplayed and none can be improved.
+ * The per-map-only filters (contested, bot leads, unplayed, campaign, can
+ * improve) are dropped on the grouped view: a config has no single record to
+ * be contested or led, and is never itself a campaign node.
  */
-export function listQuery(filters, { played = [], nodes = [] } = {}) {
+export function listQuery(filters, { nodes = [], me = null } = {}) {
   const kind = viewKind(filters);
   const sort = sortFor(filters);
+  const mine = kind === "game" && Number.isInteger(me);
+  // Each filter on the player's own scores is an empty embed of `scores`,
+  // aliased so both can be on at once (and then match nothing).
+  const unplayed = mine && filters.unplayed;
+  const improve = mine && filters.improve;
+  const embeds = (unplayed ? ",unplayed:scores()" : "") + (improve ? ",played:scores!inner()" : "");
   let query = kind === "config"
     ? `config_summary?select=${CONFIG_COLUMNS}`
-    : `game_summary?select=${GAME_COLUMNS}&score_count=gt.0`;
+    : `game_summary?select=${GAME_COLUMNS}${embeds}&score_count=gt.0`;
   if (kind === "game" && filters.config) query += `&config_key=${eq(filters.config)}`;
   if (filters.bot) query += `&bots=${contains([filters.bot])}`;
   if (filters.players) query += `&players=eq.${filters.players}`;
@@ -213,8 +212,15 @@ export function listQuery(filters, { played = [], nodes = [] } = {}) {
   if (kind === "game") {
     if (filters.contested) query += "&contenders=gte.2";
     if (filters.botlead) query += "&bot_leads=is.true";
-    if (filters.unplayed && played.length) query += `&game_key=${notIn(played)}`;
+    // Unplayed by me: no score by `me` on the map, an anti-join on the embed.
+    if (unplayed) query += `&unplayed.user_id=eq.${me}&unplayed=is.null`;
     if (filters.campaign) query += nodes.length ? `&game_key=in.(${quoted(nodes)})` : "&game_key=is.null";
+    // Can improve: a map `me` has a score on whose record is someone else's,
+    // or that a bot leads, a tie included as bot_leads counts one. A tie with
+    // a player who got there first is theirs: only a strictly better score
+    // takes it.
+    if (improve) query += `&played.user_id=eq.${me}&or=(best_user_id.neq.${me},bot_leads.is.true)`;
+    else if (filters.improve) query += "&game_key=is.null";
   }
   query += searchClause(filters.q, kind);
   query += `&order=${orderFor(sort, filters.dir || sort.dir, kind === "config" ? "config_key" : "game_key")}`;

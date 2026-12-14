@@ -12,7 +12,7 @@
 // switch Off, On or Either (`form.switches`). What the form leaves alone (both
 // pins on the game's default, a switch Off) is left out, so the game keeps that
 // field at its default (`roll` false) or rolls it (`roll` true). The run's own options
-// (`candidates`, `targets`, `slack`, `name`, `unwon_last`, `lives`, `shape`) ride beside it, read by
+// (`candidates`, `targets`, `slack`, `name`, `unwon_last`, `lives`, `shape`, `bonus`) ride beside it, read by
 // `gauntletgen.job_from_link`. So do `wants_listing` and `by_name`, and only when
 // "Ask for it to be listed publicly" is ticked: that box is the consent for the
 // game to send what it makes to the board (`gauntlet.ask_listing`). `candidates` is the most rounds the game deals, one
@@ -36,6 +36,7 @@ export const LIMITS = Object.freeze({
   name: 32,
   byName: 32,
   lives: [1, 9],
+  bonus: [0, 16],
 });
 // How the stages are joined (`gauntletgen.SHAPES`): `stages` stays the run's
 // length, the number of columns; a wide column holds two stages.
@@ -52,9 +53,21 @@ export function widths(shape, columns) {
   return Array(columns).fill(1);
 }
 
-/** How many stages a spec's gauntlet has: its columns' widths summed. */
+/**
+ * The columns (from 0) a bonus stage hangs off (`gauntletgen.bonus_columns`):
+ * every `every`th, never the last, which is the goal. None when `every` is 0.
+ */
+export function bonusColumns(columns, every) {
+  const out = [];
+  if (!(every >= 1)) return out;
+  for (let c = every - 1; c < columns - 1; c += every) out.push(c);
+  return out;
+}
+
+/** How many stages a spec's gauntlet has: its columns' widths summed, and its bonus stages. */
 export function stageCount(spec) {
-  return widths(spec.shape || "line", spec.stages).reduce((a, b) => a + b, 0);
+  return widths(spec.shape || "line", spec.stages).reduce((a, b) => a + b, 0)
+    + bonusColumns(spec.stages, spec.bonus || 0).length;
 }
 
 /**
@@ -173,6 +186,7 @@ export function emptyForm() {
     lives: 1,
     stages: 6,
     shape: "line",
+    bonus: 0,                 // a bonus stage after every this many stages; 0 is none
     mode: "any",              // any | random | symmetric
     playersMin: 2,
     playersMax: 4,
@@ -264,6 +278,9 @@ export function buildSpec(form, rollSeed = () => Math.floor(Math.random() * LIMI
     if (!SHAPES.includes(form.shape)) return "pick a shape";
     spec.shape = form.shape;
   }
+  const bonus = wholeIn(form.bonus ?? 0, LIMITS.bonus);
+  if (bonus === null) return `a bonus stage every ${LIMITS.bonus[0]} to ${LIMITS.bonus[1]} stages`;
+  if (bonus) spec.bonus = bonus;
   const name = String(form.name ?? "").split(/\s+/).filter(Boolean).join(" ");
   if ([...name].length > LIMITS.name) return `the name is over ${LIMITS.name} characters`;
   if (name) spec.name = name;

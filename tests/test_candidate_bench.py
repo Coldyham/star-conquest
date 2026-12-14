@@ -18,7 +18,7 @@ from dataclasses import replace
 
 import pytest
 
-from starconquest import ai, engine, replay
+from starconquest import ai, config, engine, replay
 from starconquest.settings import Settings, build_state
 from tests.test_replay import _preserve_config
 from tools import candidate_bench as cb
@@ -88,8 +88,8 @@ def knower(monkeypatch):
         module = sys.modules.get(fn.__module__)
         if module is not None and isinstance(getattr(module, "BUDGET_SCALE", None), float):
             monkeypatch.setattr(module, "BUDGET_SCALE", module.BUDGET_SCALE)
-    for name in ("_patched", "_under_test", "_borrow", "_instead", "_with", "_tally",
-                 "MAX_TURNS"):
+    for name in ("_patched", "_under_test", "_borrow", "_instead", "_with", "_params",
+                 "_tally", "MAX_TURNS"):
         monkeypatch.setattr(cb, name, getattr(cb, name))
     with _preserve_config():
         yield k
@@ -178,6 +178,51 @@ def test_a_constant_holds_only_while_the_borrowed_bot_decides_for_the_seat(knowe
     assert {flag for pid, flag in seen if pid == 1} == {False}
     assert {flag for pid, flag in seen if pid == 2} == {True}
     assert actuary.LOOKAHEAD is True
+
+
+def test_seat_params_hold_only_while_the_borrowed_bot_decides_for_the_seat(knower, monkeypatch):
+    """``reserve_floor=0`` reaches the tweaked heuristic Council is asked about
+    for the seat under test, and only it: the stock heuristic it already borrows
+    for that seat, and every heuristic call for the other seat, see the seat's
+    own floor, which is put back."""
+    real = ai.STRATEGIES["heuristic"]
+    seen: list[tuple[int, int]] = []
+
+    def watching(state, pid):
+        seen.append((pid, state.players[pid].ai_params.reserve_floor))
+        return real(state, pid)
+    monkeypatch.setitem(ai.STRATEGIES, "heuristic", watching)
+    monkeypatch.setattr(cb, "MAX_TURNS", 4)
+    row = cb.play_one(DUEL, 7, (cb.VARIANT, cb.BASE), 3, ("heuristic", None), None,
+                      None, None, {"reserve_floor": 0.0, "reserve_fraction": 0.0})
+    assert "errors" not in row["tally"]
+    stock = config.AI_RESERVE_FLOOR
+    assert {floor for pid, floor in seen if pid == 1} == {0, stock}
+    assert {floor for pid, floor in seen if pid == 2} == {stock}
+    labels = {label for t in row["tally"].values() for label in t["picks"]}
+    assert labels <= {"default", "timid", "rusherplus", "heuristic", "marshal", "thinker:0",
+                      "actuary", "evolved:0", "closer", "bounce",
+                      "heuristic+reserve_floor=0,reserve_fraction=0"}
+
+
+def test_a_borrowed_bot_with_its_seat_params_tweaked_is_not_refused(tmp_path, monkeypatch,
+                                                                    capsys):
+    monkeypatch.setattr(cb, "RESULTS", tmp_path)
+    assert cb.main(["--borrow", "heuristic", "--params", "reserve_floor=0", "--cell",
+                    str(DUEL), "--seeds", "1", "--report"]) == 1
+    assert "no games" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        cb.main(["--borrow", "heuristic", "--params", "aux=0", "--cell", str(DUEL),
+                 "--seeds", "1", "--report"])
+
+
+def test_turns_pair_the_games_both_arms_won_in_the_same_seating():
+    v, b, m = cb.VARIANT, cb.BASE, "marshal"
+    rows = [{**_row(1, (v, m), 1), "turns": 30}, {**_row(1, (b, m), 1), "turns": 34},
+            {**_row(1, (m, v), 2), "turns": 50}, {**_row(1, (m, b), 1), "turns": 20},
+            {**_row(2, (v, m), 1), "turns": 40}, {**_row(2, (b, m), 1), "turns": 40}]
+    assert cb.won_turns(rows, DUEL, v, m) == {(1, 0): 30, (1, 1): 50, (2, 0): 40}
+    assert cb.won_turns(rows, DUEL, b, m) == {(1, 0): 34, (2, 0): 40}
 
 
 def test_only_a_bot_knower_borrows_at_the_stop_can_be_replaced(tmp_path, monkeypatch, capsys):

@@ -347,6 +347,10 @@ export class Hud {
   footer(view) {
     const nav = this.$("footer");
     if (view.history) {
+      // History's scrubber has no "more" button, so an open list closes
+      // here or nothing could close it.
+      this.moreOpen = false;
+      this.$("more").hidden = true;
       this.scrubber(nav, view);
       return;
     }
@@ -523,6 +527,9 @@ export class Hud {
     ].filter(Boolean);
     if (over.share && over.notes) kids.push(h("p", { class: "small dim" }, over.notes));
     if (over.upload) kids.push(h("p", { class: "small dim" }, over.upload));
+    // The match as a file (`files.match_file`), from a corner: a try kept before it is posted.
+    kids.push(h("button", { type: "button", class: "save-log", title: "Download this game (D)",
+      "aria-label": "Download this game", onclick: () => this.on.action("download") }, "⤓"));
     veil.replaceChildren(h("div", { class: "stack" }, ...kids));
     veil.hidden = false;
     if (map) drawCampaignMap(map, near, { onPress: (key) => this.on.action(key), label: "This campaign node and its neighbours" });

@@ -71,6 +71,10 @@ class Near:
     can: bool                      # would a win there be a move?
     setup: dict                    # its stored setup (`Settings.from_dict`), what a press plays
     dots: tuple[int, ...] = ()     # the colours of everyone else with passage through it (a tie)
+    # Your moves left and when the next arrive (server ms), as `Status`'s:
+    # None for a week without an allowance, or a grace move, which spends none.
+    left: int | None = None
+    next_at: float | None = None
 
     @property
     def name(self) -> str:
@@ -175,6 +179,8 @@ def _around(raw) -> dict:
                 beat=(int(held["turns"]), int(held["lost"])) if isinstance(held, dict) else None,
                 why=str(status.get("why", "")), can=bool(status.get("can")),
                 setup=dict(n.get("settings") or {}),
+                left=status["left"] if type(status.get("left")) is int else None,
+                next_at=float(status["nextAt"]) if isinstance(status.get("nextAt"), (int, float)) else None,
                 dots=tuple(int(p["hue"]) for p in n.get("passage") or () if isinstance(p, dict) and "hue" in p)))
         ids = {n.node_id for n in nodes}
         lanes = tuple((int(a), int(b)) for a, b in raw.get("lanes", ()) if int(a) in ids and int(b) in ids)
@@ -429,19 +435,46 @@ def _says(n: Near) -> str:
         return "yours to retake"
     if n.why == "passage" and n.beat is not None:
         turns, lost = n.beat
-        take = "beat it to take it" if n.can else "beat it to take it once you have a move"
-        return f"{n.holder}'s, matched at {turns}t / {lost} lost: you can move on from it, {take}"
+        take = "beat it to take it" if n.can else f"beat it to take it once you have a move{_until(n)}"
+        return f"{n.holder}'s, matched at {turns}t / {lost} lost: you can move on from it, {take}{_count(n)}"
     if n.can:
         if n.beat is not None:
             turns, lost = n.beat
-            return f"{n.holder}'s, beat {turns}t / {lost} lost to take it"
-        return "open, a win takes it"
+            return f"{n.holder}'s, beat {turns}t / {lost} lost to take it{_count(n)}"
+        return f"open, a win takes it{_count(n)}"
     if n.why == "own":
-        if n.beat is not None:
-            turns, lost = n.beat
-            return f"yours at {turns}t / {lost} lost, a better score fortifies it"
-        return "yours"
+        held = f"yours at {n.beat[0]}t / {n.beat[1]} lost" if n.beat is not None else "yours"
+        if n.left == 0:
+            return f"{held}, but no moves left{_until(n)}: a better score won't fortify it till then"
+        return f"{held}, a better score fortifies it{_count(n)}"
+    if n.why == "spent":
+        return f"no moves left{_until(n)}"
     return _BLOCKED.get(n.why, "not a move for you now")
+
+
+def _count(n: Near) -> str:
+    """" (2 moves left)" after a move that would spend one, blank on a week
+    without an allowance."""
+    return f" ({moves_left(n.left)})" if n.left else ""
+
+
+def _until(n: Near) -> str:
+    """" until 00:00 UTC" when the next moves arrive, " this week" when none do."""
+    return f" until {utc_time(n.next_at)}" if n.next_at is not None else " this week"
+
+
+def _versus(here: Near, result: tuple[int, int] | None) -> str:
+    """This game's win against the score held on the node it was played on:
+    " This game: 17t / 15 lost, short of it." Blank for no win."""
+    if result is None:
+        return ""
+    turns, lost = result
+    game = f" This game: {turns}t / {lost} lost"
+    if here.beat is None:
+        return f"{game}."
+    if result < here.beat:          # fewer turns, then fewer lost: the board's compareScores
+        return f"{game}, better than it."
+    return f"{game}, level with it." if result == here.beat else f"{game}, short of it."
 
 
 # Why a win on a node of the win screen's map would not be a move.
@@ -453,7 +486,6 @@ _BLOCKED = {
     "no-home": "claim a home first",
     "late-start": "you've lost your way in here, and a game started now won't take it",
     "no-name": "post a score once so the board knows you",
-    "spent": "no moves left for now",
 }
 
 
@@ -475,17 +507,19 @@ def pickable(status: Status | None) -> set[int]:
     return {n.node_id for n in status.around} if status is not None else set()
 
 
-def graph(status: Status | None, pick: int | None = None) -> dict | None:
-    """The win screen's picture of a campaign node you hold and its neighbours,
-    drawn as the board's campaign page draws the week's map
+def graph(status: Status | None, pick: int | None = None,
+          result: tuple[int, int] | None = None) -> dict | None:
+    """The end screen's picture of the campaign node just played and its
+    neighbours, drawn as the board's campaign page draws the week's map
     (`webapp/js/campaignmap.mjs`): circles at their map positions in their
-    holders' colours, the node just taken (or tied) ringed in gold, a dot for
-    each player with passage through a node, a neighbour a win on
-    would be a move ringed as open, the pick selected; and a caption naming the
-    pick and where it stands for you. None when the node isn't yours (or tied) or the
-    board sent no neighbourhood. A press on any node picks it; a second plays
-    it when that is `playable` (`play.over_node`)."""
-    if status is None or not (status.mine or status.why == "passage") or not status.around:
+    holders' colours, the node played ringed in gold, a dot for each player
+    with passage through a node, a neighbour a win on would be a move ringed
+    as open, the pick selected; and a caption naming the pick and where it
+    stands for you, or with no pick, where the node played stands, its score
+    against this game's ``result`` (turns, lost; None for no win). None when
+    the board sent no neighbourhood. A press on any node picks it; a second
+    plays it when that is `playable` (`play.over_node`)."""
+    if status is None or not status.around:
         return None
     can = playable(status)
     here = status.around[0]
@@ -504,9 +538,12 @@ def graph(status: Status | None, pick: int | None = None) -> dict | None:
         again = " — choose it again to play it" if picked.node_id in can else ""
         caption = f"{picked.name} · {_says(picked)}{again}"
     else:
-        yours = (f"{here.name} is your home." if here.why == "own-home" else
-                 f"You matched {here.holder} on {here.name}: it stays theirs, but you can move on from it."
-                 if here.why == "passage" else f"{here.name} is yours.")
-        ringed = " Ringed: a win there takes it." if any(n.can for n in status.around) else ""
-        caption = f"{yours} Choose any node to see where it stands.{ringed}"
+        if here.why == "own-home":
+            yours = f"{here.name} is your home."
+        elif here.why == "passage":
+            yours = f"You matched {here.holder} on {here.name}: it stays theirs, but you can move on from it."
+        else:
+            yours = f"{here.name} · {_says(here)}."
+        ringed = " Ringed: a win there takes it." if any(n.can for n in status.around[1:]) else ""
+        caption = f"{yours}{_versus(here, result)} Choose any node to see where it stands.{ringed}"
     return {"nodes": nodes, "lanes": lanes, "caption": caption}

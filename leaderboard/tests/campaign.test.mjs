@@ -515,6 +515,18 @@ test("fortifying your own node spends a move; with none left it fortifies nothin
   assert.deepEqual(state.moves.filter((m) => m.fortify).map((m) => m.turns), [20]);
 });
 
+test("a take and a fortification keep the score they beat; a claim and a tie have none", () => {
+  const scores = [...walled(), win("bo", 2, 20, 1), win("bo", 1, 25), win("bo", 1, 22)];
+  const state = fold(graph, scores);
+  const was = (m) => [m.nodeId, m.taker, m.tie ? "tie" : m.fortify ? "fortify" : "move", m.was ?? null];
+  assert.deepEqual(state.moves.slice(4).map(was), [
+    [11, "bo", "move", null],
+    [2, "bo", "tie", null],
+    [1, "bo", "move", { turns: 30, lost: 0 }],
+    [1, "bo", "fortify", { turns: 25, lost: 0 }],
+  ]);
+});
+
 test("a tie and a grace move spend nothing", () => {
   // ann walls bo in at node 2; bo ties it (free) and moves on to 1.
   const tie = fold(capped, [

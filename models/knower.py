@@ -118,9 +118,10 @@ from starconquest.model import Order
 # other with a stand-in instead of recursing. See `_surrogate`.
 IS_ORACLE = True
 
-# --- tunables vendored unchanged from thinker ------------------------------- #
-# Kept bit-identical on purpose: a knower-vs-thinker result should measure the
-# oracle, not a re-tune. See thinker.py for how these were fitted. The pads sit
+# --- tunables vendored from thinker ----------------------------------------- #
+# Identical to thinker's but for `RESERVE_FLOOR` (thinker keeps 1), so a
+# knower-vs-thinker result mostly measures the oracle, not a re-tune. See
+# thinker.py for how these were fitted. The pads sit
 # over `combat`'s live break-even edge and the absolutes floor it, so a fight is
 # priced against the jitter and defender-advantage actually in force — at their
 # defaults the tuned figures win and every number here is what it always was.

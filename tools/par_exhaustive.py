@@ -17,6 +17,11 @@ dice (`replay.reseed` + `engine._Dice`, so a rewind offers nothing new):
 * boards that match (`par_search.board_key`) merge, keeping the fewest losses;
 * a board whose admissible floor cannot beat the incumbent is dropped. The
   incumbent starts from a short `par_search` beam, then improves.
+* with ``--relays`` a system may also set a **forwarding rule** to a neighbour it
+  owns: its whole garrison goes there now and every turn after, while both ends
+  stay ``me``'s, and it makes no other move. Setting one costs one launch, as any
+  order does; its later sends cost nothing, so a relay is one decision however
+  often it fires. Rules are never lifted.
 
 If it finishes with ``exact`` true, the reported (turns, ships lost) is the
 optimum **within that order model**: no line of those orders does better. A
@@ -71,6 +76,22 @@ CHUNK_BOARDS = 256   # boards per task, so a wave in flight stays small
 # --------------------------------------------------------------------------- #
 # Moves
 # --------------------------------------------------------------------------- #
+class Rule(Order):
+    """A forwarding rule set this turn (``--relays``): this send now, and the
+    source's whole garrison down the same lane every turn after."""
+
+
+def relay_sends(board: GameState, me: int, relays: frozenset) -> list[Order]:
+    """What the rules in force send this turn: each source's whole garrison, while
+    ``me`` owns both ends."""
+    out = []
+    for src, dst in sorted(relays):
+        s = board.systems[src]
+        if s.owner_id == me and board.systems[dst].owner_id == me and s.ships > 0:
+            out.append(Order(me, src, dst, s.ships))
+    return out
+
+
 def launch_counts(ships: int, levels: str) -> list[int]:
     """The launch sizes tried from a garrison of ``ships``."""
     if ships <= 0:
@@ -109,18 +130,24 @@ def strike_counts(board: GameState, me: int) -> dict[tuple[int, int], set[int]]:
 
 
 def order_sets(board: GameState, me: int, levels: str, max_branch: int, splits: bool = False,
-               limit: int | None = None):
+               limit: int | None = None, relays: frozenset = frozenset(), rules: bool = False):
     """Every order set for ``me`` this turn under ``levels``, and whether it had
     to fall back because the set was too large. With ``splits`` a system may also
     send down two different lanes in one turn (a ships down one, b down another,
     a + b <= its garrison). With ``limit`` only sets of at most that many orders
-    (a plan's remaining launch budget), which needs no fallback."""
+    (a plan's remaining launch budget), which needs no fallback. A source a rule
+    in ``relays`` holds makes no move; with ``rules`` a source may set one (`Rule`)."""
+    bound = {src for src, _ in relays}
+
     def options(levels_: str, splits_: bool) -> list[list[list[Order]]]:
         per_source: list[list[list[Order]]] = []
         for s in board.systems.values():
-            if s.owner_id != me or s.ships <= 0:
+            if s.owner_id != me or s.ships <= 0 or s.id in bound:
                 continue
             opts: list[list[Order]] = [[]]
+            if rules:
+                opts += [[Rule(me, s.id, nbr, s.ships)] for nbr in s.neighbors
+                         if board.systems[nbr].owner_id == me]
             for nbr in s.neighbors:
                 counts = (sorted({s.ships, *range(max(1, s.ships - 2), s.ships)} | set(strikes.get((s.id, nbr), ())))
                           if levels_ == "strike" else launch_counts(s.ships, levels_))
@@ -281,13 +308,13 @@ def fast_clone(state: GameState, rng: random.Random) -> GameState:
 
 
 def configure(cfg_dict: dict, seed: int, me: int, levels: str, max_branch: int, splits: bool,
-              ratio: float, max_turns: int) -> None:
+              ratio: float, max_turns: int, relays: bool = False) -> None:
     """Set a process up to expand boards: the rules' globals come from
     ``build_state``, as they do for the game itself."""
     build_state(Settings.from_dict(cfg_dict), seed)
     _W.clear()
     _W.update(me=me, levels=levels, max_branch=max_branch, splits=splits, ratio=ratio,
-              max_turns=max_turns, floors=FloorTable())
+              max_turns=max_turns, floors=FloorTable(), relays=relays)
 
 
 def init_worker(*params) -> None:
@@ -327,16 +354,20 @@ def expand_chunk(task):
     for pos, node_board in enumerate(boards):
         used = getattr(node_board, "launches", 0)
         budget = None if max_launches is None else max_launches - used
-        sets, ok = order_sets(node_board, me, levels, _W["max_branch"], _W["splits"], budget)
+        active: frozenset = getattr(node_board, "relays", frozenset())
+        sets, ok = order_sets(node_board, me, levels, _W["max_branch"], _W["splits"], budget,
+                              relays=active, rules=_W["relays"])
         exact &= ok
         decide = _shared_decide()
+        fired = relay_sends(node_board, me, active)
         for orders in sets:
             board = fast_clone(node_board, scratch)
             replay.reseed(board)
-            engine.end_turn(board, human_orders=orders, decide=decide)
+            sent = [Order(me, o.source_id, o.dest_id, o.ships) for o in orders] + fired
+            engine.end_turn(board, human_orders=sent, decide=decide)
             expanded += 1
             lost = board.players[me].ships_lost
-            packed = tuple((o.source_id, o.dest_id, o.ships) for o in orders)
+            packed = tuple((o.source_id, o.dest_id, o.ships) for o in sent)
             if board.winner is not None:
                 if board.winner == me and (board.turn, lost) < (inc_turn, inc_lost):
                     wins.append((board.turn, lost, pos, packed))
@@ -354,6 +385,10 @@ def expand_chunk(task):
                 spent = used + len(orders)   # a spent launch budget is part of the position
                 setattr(board, "launches", spent)  # noqa: B010 - GameState has no such field
                 key = (key, spent)
+            if _W["relays"]:
+                now = active | {(o.source_id, o.dest_id) for o in orders if isinstance(o, Rule)}
+                setattr(board, "relays", now)  # noqa: B010 - GameState has no such field
+                key = (key, now)
             old = kept.get(key)
             if old is None or lost < old[0]:
                 kept[key] = (lost, board, pos, packed)
@@ -411,7 +446,7 @@ def checkpoint_signature(args: argparse.Namespace, seed: int) -> dict:
     return {"seed": seed, "levels": args.levels, "splits": args.splits, "max_branch": args.max_branch,
             "max_frontier": args.max_frontier, "rank": args.rank, "ratio": args.ratio,
             "max_turns": args.max_turns, "max_launches": args.max_launches, "turn_only": args.turn_only,
-            "from_launches": args.from_launches}
+            "from_launches": args.from_launches, "relays": args.relays}
 
 
 CHECKPOINT_CHUNK = 50_000   # boards per pickle: one pickle of a whole frontier needs memory beside it
@@ -483,6 +518,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-launches", type=int, default=0,
                     help="search plans of at most K launch orders, K = 1, 2, ... in turn: waiting is free, "
                          "so a line with few launches is found in seconds. Exact per K, no cap needed")
+    ap.add_argument("--relays", action="store_true",
+                    help="also let a system set a forwarding rule to a neighbour it owns: its whole "
+                         "garrison goes there every turn from then on, for one launch")
     ap.add_argument("--turn-only", action="store_true",
                     help="look only for a win on an earlier turn than the incumbent, whatever it loses: "
                          "cheaper, and exact for the turn (ships lost at that turn are not minimised)")
@@ -528,7 +566,8 @@ def main(argv: list[str] | None = None) -> int:
     floors = FloorTable()
     root_floor = ps.floor(root, me)
     print(f"{name}: {len(root.systems)} systems, floor turn {root_floor:.0f}, "
-          f"levels {args.levels}{' +splits' if args.splits else ''}, {args.workers} worker(s)", flush=True)
+          f"levels {args.levels}{' +splits' if args.splits else ''}{' +relays' if args.relays else ''}, "
+          f"{args.workers} worker(s)", flush=True)
     best = search.run()
     bound = min((best.turn, best.lost), resume_bound(ledger))
     if args.assume_turn is not None:
@@ -541,7 +580,8 @@ def main(argv: list[str] | None = None) -> int:
         log.path = best_path
         log.save()
 
-    params = (cfg.to_dict(), seed, me, args.levels, args.max_branch, args.splits, args.ratio, args.max_turns)
+    params = (cfg.to_dict(), seed, me, args.levels, args.max_branch, args.splits, args.ratio, args.max_turns,
+              args.relays)
     pool = None
     if args.workers > 1:
         pool = multiprocessing.get_context("spawn").Pool(args.workers, init_worker, params)
@@ -640,6 +680,8 @@ def main(argv: list[str] | None = None) -> int:
         ckpt_path.unlink(missing_ok=True)
     exact &= finished
     model = f"plans of at most {args.max_launches} launch orders" if args.max_launches else "the order model"
+    if args.relays:
+        model += " (a forwarding rule counted as one)"
     if args.turn_only:
         verdict = (f"no win before turn {incumbent['turn']} within {model}" if exact
                    else "best found (search not exact)")

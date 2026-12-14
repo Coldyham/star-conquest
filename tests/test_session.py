@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from starconquest import hostio, hud, paths, share
+from starconquest import hostio, hud, paths, play, share
 from starconquest.session import API_VERSION, Session
 
 PAGE = {"origin": "http://127.0.0.1:8000", "hostname": "127.0.0.1", "pathname": "/next/", "hash": ""}
@@ -569,6 +569,17 @@ def test_a_win_is_shared_as_a_challenge_link(session):
     [clip] = _effects(reply, "clipboard")
     assert clip["text"].startswith(PAGE["origin"] + "/next/#")
     assert reply["result"]["view"]["over"]["notes"].startswith("Challenge link copied")
+
+
+def test_the_end_screens_download_hands_over_this_matchs_log(session):
+    """A try kept before it is posted: the end screen's corner icon (or D)."""
+    _human_game(session)
+    assert not _effects(_call(session, "game.action", name="download"), "download")   # not while it is played
+    _won(session)
+    reply = _call(session, "game.action", name="download")
+    [file] = _effects(reply, "download")
+    assert json.loads(file["text"])["match_id"] == session.log.match_id
+    assert play.over_key(session.state, session.ui, "d") == "download"
 
 
 def test_the_entry_form_opens_on_the_result_and_its_log_goes_up(session):
@@ -1169,6 +1180,44 @@ def test_a_run_with_lives_offers_try_again_and_the_list_after_a_loss(session, ga
     session.ui.run_on = True
     res = _menu(session, "game.action", name="run_list")
     assert res["menu"]["menu"]["tutorial"] is not None and session.ui is None
+    assert setupmenu.picked_gauntlet(session.menu).id == "lives"
+
+
+def test_retry_in_a_run_gives_up_a_life_after_asking(session, games, monkeypatch):
+    """Retry (T) in a run's undecided game is not a free-play fork: it asks,
+    then writes the game as lost and plays the stage again as the next step;
+    on the last life it ends the run and goes back to the list."""
+    from starconquest import gauntlet, setupmenu
+    from starconquest import run as gauntlet_run
+    _call(session, "boot", page=PAGE, store={})
+    _menu(session, "menu.open", first=True)
+    _menu(session, "menu.press", key="tutorial")
+    g = gauntlet.Gauntlet.from_dict({**_chain_data("lives"), "lives": 2})
+    assert g is not None
+    monkeypatch.setattr(gauntlet, "every", lambda: [g])
+    session.menu.gauntlets, session.menu.gauntlet_pick = [g], 0
+    _menu(session, "menu.press", key="gauntlet_pick_inc")
+    res = _menu(session, "menu.press", key="run_start")
+    if "game" not in res and res["menu"]["modal"]:
+        res = _menu(session, "menu.press", key=res["menu"]["modal"]["go"]["key"])
+    ui = session.ui
+    assert ui.run_id and ui.can_retry
+    ui.briefing_open = False
+    assert _menu(session, "ui.key", name="t")["action"] == "retry"
+    res = _menu(session, "game.action", name="retry")
+    modal = res["modal"]
+    assert modal["then"] == "run_give_up" and "1 left" in modal["body"] and session.ui is ui
+    assert gauntlet_run.active().steps[-1].outcome == ""       # asking changes nothing
+    res = _menu(session, "game.action", name="run_give_up")
+    assert res["fresh"] and session.ui is not ui and session.ui.run_id == ui.run_id
+    r = gauntlet_run.active()
+    assert r is not None and [s.outcome for s in r.steps] == [gauntlet_run.LOST, ""]
+    assert session.ui.run_lives == 1 and r.steps[-1].stage == 0
+    # The last life: the ask says the run ends, and giving up does end it.
+    assert "run ends" in _menu(session, "game.action", name="retry")["modal"]["body"]
+    res = _menu(session, "game.action", name="run_give_up")
+    assert res["menu"]["menu"]["tutorial"] is not None and session.ui is None
+    assert gauntlet_run.active() is None
     assert setupmenu.picked_gauntlet(session.menu).id == "lives"
 
 

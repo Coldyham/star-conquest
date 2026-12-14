@@ -682,6 +682,13 @@ workflow* with days listed back-fills them, each stored as it finishes and a day
 with a par skipped, so a run cut off by the timeout resumes; `--refresh` (by
 hand) searches a day again and stores only an improvement.
 
+**A stored par does not change once its day is live** (the author, 2026-12-04).
+Improving one after people have played would take back a *Par!* or a gold calendar
+day they were told they earned. So `--refresh` is for a day that has not started,
+and a better line found later, for instance by seeding the search with people's
+games (`par.md`, "Human lines"), stays a reading. `puzzle_par.py` does not yet
+refuse a `--refresh` on a started day (`open.md`).
+
 **What it rests on.** The search plays against the opponent with an unlimited
 decide budget (`ai.set_budget_scale(inf)`), and the game's actuary is
 time-budgeted. On 11-01 a live actuary played as the search's had it on the

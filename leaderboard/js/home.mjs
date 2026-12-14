@@ -8,7 +8,7 @@ import {
   leaderLink, mapSummary, relativeTime, setupSummary, showError,
 } from "./format.mjs";
 import {
-  familyQueries, filtersFromParams, FIRST_SEEN_QUERY, isFiltered, listQuery, MAX_EXCLUDED, MODES, pickRandom, PLAYER_COUNTS, randomPoolQuery, SORTS, sortFor,
+  familyQueries, filtersFromParams, FIRST_SEEN_QUERY, isFiltered, listQuery, MODES, pickRandom, PLAYER_COUNTS, randomPoolQuery, SORTS, sortFor,
   urlFor, viewKind,
 } from "./listing.mjs";
 import { families, familyForest, paceLabel, withFirstSeen } from "./families.mjs";
@@ -33,10 +33,10 @@ const PAGE_SIZE = 50;
  * moves its map to the top and pushes everything below it down one row.
  * Offsets count rows fetched, not rows drawn, which keeps the paging lined up
  * with the server. A failed page leaves the list alone and lets you retry.
- * `keep` drops a row the server couldn't (see myMaps), and `prepare` fetches
- * whatever the new cards need before they are drawn (see addMyBests).
+ * `prepare` fetches whatever the new cards need before they are drawn (see
+ * addMyBests).
  */
-function showMore(list, { kind, query }, render, offset, { keep, prepare }) {
+function showMore(list, { kind, query }, render, offset, { prepare }) {
   const keyOf = (r) => r[kind === "config" ? "config_key" : "game_key"];
   const seen = new Set(list.map(keyOf));
   const button = el("button", { class: "mini", type: "button", text: "Show more" });
@@ -49,7 +49,7 @@ function showMore(list, { kind, query }, render, offset, { keep, prepare }) {
     try {
       const page = await selectPage(query, { offset, size: PAGE_SIZE });
       offset += page.rows.length;
-      const fresh = page.rows.filter((r) => !seen.has(keyOf(r)) && seen.add(keyOf(r)) && keep(r));
+      const fresh = page.rows.filter((r) => !seen.has(keyOf(r)) && seen.add(keyOf(r)));
       await prepare(fresh);
       wrap.before(...fresh.map(render));
       if (page.more) button.disabled = false;
@@ -185,6 +185,8 @@ function controls(filters) {
     if (myName()) {
       toggles.push(toggle("unplayed", "Unplayed by me", filters.unplayed,
         `Maps ${myName()} has no score on yet`));
+      toggles.push(toggle("improve", "Can improve", filters.improve,
+        `Maps ${myName()} has a score on where another player holds the record, or a bot leads`));
     }
     form.append(el("div", { class: "toggles" }, toggles));
   }
@@ -216,33 +218,27 @@ function filterBar(filters) {
 }
 
 /** How many maps, setups or families the list holds under these filters —
- * the whole list, not just the page drawn. `upTo` marks a count that may run
- * high: "Unplayed by me" past MAX_EXCLUDED of your maps drops the rest only as
- * rows arrive, so the server counted some of them. Nothing when the count
- * didn't come back, or for an empty list, which already says so. */
-function matchCount(total, [one, many], filters, { upTo = false } = {}) {
+ * the whole list, not just the page drawn. Nothing when the count didn't come
+ * back, or for an empty list, which already says so. */
+function matchCount(total, [one, many], filters) {
   if (!total) return null;
   const noun = total === 1 ? one : many;
   const text = isFiltered(filters)
-    ? `${upTo ? "Up to " : ""}${total} ${noun} ${total === 1 ? "matches" : "match"} these filters`
+    ? `${total} ${noun} ${total === 1 ? "matches" : "match"} these filters`
     : `${total} ${noun}`;
   return el("p", { class: "match-count", text });
 }
 
 /**
- * Every map this browser's player has a score on, for "Unplayed by me" —
- * newest score first, so `listQuery`'s capped `not.in` excludes the ones most
- * likely to be on the first page. Empty with no remembered name, and quiet on
- * failure.
+ * This browser's player's users.id, for "Unplayed by me" and "Can improve", or
+ * null with no remembered name or no such player yet (listQuery). Not quiet: a
+ * failed lookup would otherwise read as every map unplayed, or none improvable.
  */
-async function myMaps() {
+async function myUserId() {
   const name = myName();
-  if (!name) return new Set();
-  const rows = await select(
-    `scores?select=game_key,users!inner(name_key)` +
-      `&users.name_key=${eq(name.toLowerCase())}&order=submitted_at.desc&limit=2000`,
-  ).catch(() => []);
-  return new Set(rows.map((r) => r.game_key));
+  if (!name) return null;
+  const rows = await select(`users?select=id&name_key=${eq(name.toLowerCase())}`);
+  return rows.length ? rows[0].id : null;
 }
 
 /**
@@ -569,17 +565,13 @@ async function load() {
     // Your own maps and the week's campaign nodes are only on the critical
     // path when they shape the query.
     const marks = campaignMarks();
-    const played = filters.unplayed ? await myMaps() : new Set();
+    const me = filters.unplayed || filters.improve ? await myUserId() : null;
     const nodes = filters.campaign ? [...(await marks).keys()] : [];
-    const list = listQuery(filters, { played: [...played], nodes });
+    const list = listQuery(filters, { nodes, me });
     const { kind } = list;
-    const [{ rows: fetched, more, total }, campaigns] = await Promise.all([
+    const [{ rows, more, total }, campaigns] = await Promise.all([
       selectPage(list.query, { size: PAGE_SIZE, count: true }), marks,
     ]);
-    // listQuery excludes only the first MAX_EXCLUDED of a player's maps by key;
-    // anything past that is dropped here as it arrives.
-    const keep = (r) => !(kind === "game" && filters.unplayed && played.has(r.game_key));
-    const rows = fetched.filter(keep);
     // Under "Unplayed by me" every card is one you have no score on.
     const mine = new Map();
     const prepare = kind === "game" && !filters.unplayed
@@ -595,8 +587,7 @@ async function load() {
     clear(filterTarget).append(controls(filters));
     const bar = filterBar(filters);
     if (bar) filterTarget.append(bar);
-    const count = matchCount(total, kind === "config" ? ["setup", "setups"] : ["map", "maps"], filters,
-      { upTo: kind === "game" && filters.unplayed && played.size > MAX_EXCLUDED });
+    const count = matchCount(total, kind === "config" ? ["setup", "setups"] : ["map", "maps"], filters);
     if (count) filterTarget.append(count);
 
     clear(headTarget);
@@ -614,7 +605,7 @@ async function load() {
       return;
     }
     clear(target).append(...rows.map(render));
-    if (more) target.append(showMore(fetched, list, render, fetched.length, { keep, prepare }));
+    if (more) target.append(showMore(rows, list, render, rows.length, { prepare }));
   } catch (err) {
     target.classList.remove("loading");
     showError(target, err.message);

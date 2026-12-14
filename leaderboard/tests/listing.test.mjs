@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  cleanQuery, familyQueries, filtersFromParams, isFiltered, listQuery, MAX_EXCLUDED, pickRandom, RANDOM_POOL,
+  cleanQuery, familyQueries, filtersFromParams, isFiltered, listQuery, pickRandom, RANDOM_POOL,
   randomPoolQuery, searchClause, SORTS, urlFor, viewKind,
 } from "../js/listing.mjs";
 
@@ -18,7 +18,7 @@ test("the default view is the plain index, and round-trips to itself", () => {
 
 test("every filter round-trips through the URL", () => {
   const qs = "bot=marshal&group=config&q=blitz&sort=maps&dir=asc&players=3&mode=symmetric&fog=on" +
-    "&contested=1&botlead=1&unplayed=1&campaign=1";
+    "&contested=1&botlead=1&unplayed=1&campaign=1&improve=1";
   assert.equal(urlFor(parse(qs)), `index.html?${qs}`);
 });
 
@@ -51,23 +51,51 @@ test("the per-map filters become server-side conditions", () => {
 
 test("the grouped view keeps the filters a config has and drops the per-map ones", () => {
   const { kind, query } = listQuery(parse("group=config&contested=1&botlead=1&unplayed=1&fog=on&sort=maps"),
-    { played: ["k1"] });
+    { me: 7 });
   assert.equal(kind, "config");
   assert.ok(query.startsWith("config_summary?select=*"));
   assert.ok(query.includes("&fog=is.true"));
-  for (const absent of ["contenders", "bot_leads", "game_key=not", "score_count=gt"]) {
+  for (const absent of ["contenders", "bot_leads", "scores", "score_count=gt"]) {
     assert.ok(!query.includes(absent), absent);
   }
   assert.ok(query.endsWith("&order=game_count.desc.nullslast,last_activity.desc.nullslast,config_key"));
 });
 
-test("unplayed excludes the player's maps by key, capped, and is inert with none", () => {
-  const played = Array.from({ length: MAX_EXCLUDED + 5 }, (_, i) => `k${i}`);
-  const { query } = listQuery(parse("unplayed=1"), { played });
-  const list = decodeURIComponent(query.match(/&game_key=not\.in\.\(([^)]*)\)/)[1]).split(",");
-  assert.equal(list.length, MAX_EXCLUDED);
-  assert.equal(list[0], '"k0"');
-  assert.ok(!listQuery(parse("unplayed=1")).query.includes("game_key="));
+test("unplayed is an anti-join on the player's scores, with no cap, and inert without a player", () => {
+  const { query } = listQuery(parse("unplayed=1"), { me: 7 });
+  assert.match(query, /^game_summary\?select=[^&]*,unplayed:scores\(\)&score_count=gt\.0/);
+  assert.ok(query.includes("&unplayed.user_id=eq.7&unplayed=is.null"));
+  // A name with no score yet has played nothing: every map is unplayed.
+  for (const me of [null, "7"]) {
+    const plain = listQuery(parse("unplayed=1"), { me }).query;
+    assert.ok(!plain.includes("scores") && !plain.includes("game_key="), String(me));
+  }
+});
+
+test("unplayed and can improve together are two aliased embeds", () => {
+  const { query } = listQuery(parse("unplayed=1&improve=1"), { me: 7 });
+  assert.ok(query.includes(",unplayed:scores(),played:scores!inner()&"));
+  assert.ok(query.includes("&unplayed.user_id=eq.7&unplayed=is.null"));
+  assert.ok(query.includes("&played.user_id=eq.7&"));
+});
+
+test("can improve keeps the player's maps whose record isn't theirs or a bot leads", () => {
+  const { query } = listQuery(parse("improve=1&q=blitz"), { me: 7 });
+  assert.match(query, /^game_summary\?select=[^&]*,played:scores!inner\(\)&score_count=gt\.0/);
+  assert.ok(query.includes("&played.user_id=eq.7&or=(best_user_id.neq.7,bot_leads.is.true)"));
+  // The search's own or=(…) rides alongside; PostgREST ANDs the two.
+  assert.equal(query.match(/&or=/g).length, 2);
+  assert.equal(isFiltered(parse("improve=1")), true);
+});
+
+test("can improve matches nothing without a player, and leaves the grouped view alone", () => {
+  for (const me of [null, undefined, "7", 1.5]) {
+    const { query } = listQuery(parse("improve=1"), { me });
+    assert.ok(query.includes("&game_key=is.null"), String(me));
+    assert.ok(!query.includes("scores"), String(me));
+  }
+  const grouped = listQuery(parse("group=config&improve=1"), { me: 7 }).query;
+  for (const absent of ["scores", "best_user_id", "game_key"]) assert.ok(!grouped.includes(absent), absent);
 });
 
 test("every order ends on the view's own key, so paging never repeats a row", () => {
@@ -136,9 +164,8 @@ test("campaign narrows to this week's nodes, and to nothing in a week with none"
   assert.ok(decodeURIComponent(query).includes('&game_key=in.("n1","n2")'));
   assert.ok(listQuery(parse("campaign=1")).query.includes("&game_key=is.null"));
   assert.ok(!listQuery(parse("group=config&campaign=1"), { nodes: ["n1"] }).query.includes("game_key"));
-  // Both key filters at once are ANDed, which PostgREST allows on one column.
-  const both = listQuery(parse("campaign=1&unplayed=1"), { nodes: ["n1"], played: ["n2"] }).query;
-  assert.equal(both.match(/&game_key=/g).length, 2);
+  const both = listQuery(parse("campaign=1&unplayed=1"), { nodes: ["n1"], me: 7 }).query;
+  assert.ok(both.includes("&game_key=in.") && both.includes("&unplayed=is.null"));
 });
 
 test("a random setup draws from the grouped view's configs, hand-drawn maps excluded", () => {

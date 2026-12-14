@@ -56,6 +56,8 @@ TARGETS = ("slowest", "fastest")
 SHAPES = ("line", "concertina", "cross-stitch")
 # Draws the second stage of a pair may take to differ from the first.
 PAIR_TRIES = 20
+# The most a link's `bonus` may ask: a bonus stage after every this many columns.
+BONUS_MAX = 16
 
 
 def widths(shape: str, columns: int) -> list[int]:
@@ -71,6 +73,15 @@ def widths(shape: str, columns: int) -> list[int]:
     if shape == "cross-stitch":
         return [2] * (columns - 1) + [1]
     return [1] * columns
+
+
+def bonus_columns(columns: int, every: int) -> list[int]:
+    """The columns (from 0) a bonus stage hangs off: every ``every``th of
+    ``columns``, never the last, which is the goal (a lane out of it would make
+    it no goal). None when ``every`` is 0."""
+    if every < 1:
+        return []
+    return list(range(every - 1, columns - 1, every))
 
 
 def axes(stage: dict) -> dict:
@@ -107,10 +118,17 @@ def _ends_first(n: int) -> list[int]:
     return out
 
 
-def candidates(spec: dealer.Spec, seed: int, rounds: int, shape: str = "line") -> list[dict]:
+def candidates(spec: dealer.Spec, seed: int, rounds: int, shape: str = "line",
+               bonus: int = 0) -> list[dict]:
     """Every candidate a run may deal, in order: ``{key, depth, round, stage}``,
     a round at a time, one at each column's depth, the ends first. A pure
-    function of the spec, the seed and the shape, so a rerun deals the same ones.
+    function of the spec, the seed, the shape and ``bonus``, so a rerun deals
+    the same ones.
+
+    With ``bonus``, each round ends with one more deal for each of
+    ``bonus_columns``, at the depth of the column after it, so a bonus stage
+    is picked from candidates of its own rather than from what the columns
+    leave over. With none, nothing more is dealt and every draw is as before.
 
     A branching shape's candidates carry their ``axes``, and a wide column
     deals two a round, **the second dealt to differ** from the first: drawn up
@@ -145,6 +163,10 @@ def candidates(spec: dealer.Spec, seed: int, rounds: int, shape: str = "line") -
                     if differ(first, second):
                         break
                 add(other, depth, r, second)
+        for c in bonus_columns(len(cols), bonus):
+            depth = (c + 1) / (len(cols) - 1)
+            s = dealer.deal(spec, rng, depth)
+            add(s, depth, r, None if shape == "line" else axes(dealer.stage_dict(s)))
     return out
 
 
@@ -275,9 +297,35 @@ def pick_shape(measured: list[dict], cols: list[int],
     return out, alike
 
 
+def pick_bonus(measured: list[dict], columns: list[list[dict]], every: int) -> dict[int, dict]:
+    """The bonus stage off each of ``bonus_columns``, by column index: the
+    unused candidate nearest the point on ``pick_shape``'s ranking of the
+    column after it (the hardest usable past the last), so the life it grants
+    is earned a step up from where it hangs. A column left empty has none, and
+    there are fewer when the usable candidates run out."""
+    at = [c for c in bonus_columns(len(columns), every) if columns[c]]
+    usable = sorted((m for m in measured if m["wins"]),
+                    key=lambda m: (m["difficulty"], m["win_turns"], m["key"]))
+    if not at or not usable:
+        return {}
+    used = {m["key"] for c in columns for m in c}
+    k = len(columns) - bool(columns[-1] and not columns[-1][0]["wins"])
+    n = len(usable)
+    out: dict[int, dict] = {}
+    for c in at:
+        left = [m for m in usable if m["key"] not in used]
+        if not left:
+            break
+        point = usable[min(n - 1, round((c + 1) * (n - 1) / (k - 1))) if k > 1 else n - 1]
+        mate = point if point["key"] not in used else _near(point, left)[0]
+        used.add(mate["key"])
+        out[c] = mate
+    return out
+
+
 def settled(measured: list[dict], stages: int, unwon_last: bool, levels: int,
             before: frozenset | None, cols: list[int] | None = None,
-            free: bool = True) -> tuple[bool, frozenset | None]:
+            free: bool = True, bonus: int = 0) -> tuple[bool, frozenset | None]:
     """Whether a run may stop where a round ends, and what to pass as ``before``
     at the next round's end. It may once the pick is complete (every stage
     filled, the last one unwon when ``unwon_last``) and either shows every usable
@@ -288,9 +336,10 @@ def settled(measured: list[dict], stages: int, unwon_last: bool, levels: int,
 
     With ``cols`` (a branching shape's ``widths``) every column must be full
     and, where the spec leaves an axis ``free``, every pair must differ; a
-    round that makes a pair differ counts as one that added something."""
-    if cols is not None and any(w > 1 for w in cols):
-        return _settled_shape(measured, cols, unwon_last, levels, before, free)
+    round that makes a pair differ counts as one that added something. With
+    ``bonus`` (and ``cols``, a line's too) every bonus stage must be filled."""
+    if cols is not None and (bonus or any(w > 1 for w in cols)):
+        return _settled_shape(measured, cols, unwon_last, levels, before, free, bonus)
     picked = pick(measured, stages, unwon_last)
     if len(picked) < stages or (unwon_last and picked[-1]["wins"]):
         return False, None
@@ -301,10 +350,11 @@ def settled(measured: list[dict], stages: int, unwon_last: bool, levels: int,
 
 
 def _settled_shape(measured: list[dict], cols: list[int], unwon_last: bool, levels: int,
-                   before: frozenset | None, free: bool) -> tuple[bool, frozenset | None]:
+                   before: frozenset | None, free: bool, bonus: int = 0) -> tuple[bool, frozenset | None]:
     columns, alike = pick_shape(measured, cols, unwon_last)
     if (len(columns) < len(cols) or any(len(c) < w for c, w in zip(columns, cols, strict=True))
-            or (unwon_last and columns[-1][0]["wins"])):
+            or (unwon_last and columns[-1][0]["wins"])
+            or len(pick_bonus(measured, columns, bonus)) < len(bonus_columns(len(cols), bonus))):
         return False, None
     picked = [m for c in columns for m in c]
     shown = frozenset(m["difficulty"] for m in picked if m["wins"]) | (
@@ -375,21 +425,44 @@ def titles(columns: list[list[dict]]) -> list[str]:
 
 
 def build_shape(gid: str, name: str, columns: list[list[dict]], targets: str | None, slack: int,
-                lives: int = 1) -> dict:
+                lives: int = 1, bonuses: dict[int, dict] | None = None) -> dict:
     """``build`` for a branching shape: the stages listed column by column (a
     pair's "a" stage first, so ``gauntlet.layout`` draws it above "b"), each
     joined to every stage in the next column, the first column the starts, a
-    pair's titles saying how its stages differ (``titles``)."""
-    columns = [c for c in columns if c]
-    out = build(gid, name, [m for c in columns for m in c], targets, slack, lives)
-    ids, at = [], 0
-    for c in columns:
-        ids.append(list(range(at, at + len(c))))
-        at += len(c)
-    for row, title in zip(out["stages"], titles(columns), strict=True):
+    pair's titles saying how its stages differ (``titles``).
+
+    ``bonuses`` (``pick_bonus``) hang a dead end off a column, "Stage 3
+    bonus", listed after the column it is drawn in (the next, below its
+    stages). Its lanes in are gated, each at the fastest probe win on the
+    stage it leaves (plus ``slack``): a dead end behind a plain lane would be a
+    goal, and winning it would end the run. Being a dead end, it grants a life
+    (``gauntlet.grants_life``). None hangs off the last column or a stage no
+    probe won."""
+    kept = [(c, col) for c, col in enumerate(columns) if col]
+    bonuses = bonuses or {}
+    hang = {j: bonuses[c] for j, (c, col) in enumerate(kept[:-1])
+            if c in bonuses and all(m["wins"] for m in col)}
+    names = iter(titles([col for _c, col in kept]))
+    entries: list[tuple[dict, str]] = []
+    ids: list[list[int]] = []
+    extra: dict[int, int] = {}
+    for j, (_c, col) in enumerate(kept):
+        ids.append(list(range(len(entries), len(entries) + len(col))))
+        entries += [(m, next(names)) for m in col]
+        if j - 1 in hang:
+            extra[j - 1] = len(entries)
+            entries.append((hang[j - 1], f"Stage {j} bonus"))
+    out = build(gid, name, [m for m, _t in entries], targets, slack, lives)
+    for row, (_m, title) in zip(out["stages"], entries, strict=True):
         row["title"] = title
+    for sid in extra.values():
+        row = out["stages"][sid]
+        row["briefing"].append("A bonus stage: winning it in a run"
+                               + (" within its target" if "target" in row else "") + " earns a life.")
     out["start"] = ids[0] if ids else []
     out["lanes"] = [[a, b] for here, there in itertools.pairwise(ids) for a in here for b in there]
+    out["lanes"] += [[a, sid, target(entries[a][0], slack, "fastest")]
+                     for j, sid in extra.items() for a in ids[j]]
     return out
 
 
@@ -426,22 +499,25 @@ class Job:
     won). ``listing`` is the author's name when the link asked for the result
     to be listed on the board, the one consent to send it there; None (the
     default) keeps it in this browser only. ``lives`` is written into the file
-    and left out of ``gid``: it changes nothing about which stages are picked."""
+    and left out of ``gid``: it changes nothing about which stages are picked.
+    ``bonus`` hangs a bonus stage off every ``bonus``th column (``bonus_columns``,
+    ``build_shape``); 0, the default, hangs none."""
 
     def __init__(self, spec: dealer.Spec, seed: int, rounds: int = ROUNDS,
                  probes=PROBES, targets: str | None = None, slack: int = 0, name: str = "",
                  unwon_last: bool = True, listing: str | None = None, lives: int = 1,
-                 shape: str = "line"):
+                 shape: str = "line", bonus: int = 0):
         self.spec, self.seed, self.rounds = spec, seed, rounds
         self.listing, self.lives = listing, lives
         self.shape = shape if shape in SHAPES else "line"
+        self.bonus = max(0, min(BONUS_MAX, bonus))
         self.cols = widths(self.shape, spec.stages)
         self.free = bool(dealer.free_axes(spec))
         self.probes = tuple(probes)
         self.targets, self.slack = targets, slack
         self.unwon_last = unwon_last
         self.name = name or f"Generated {seed}"
-        self.cands = candidates(spec, seed, rounds, self.shape)
+        self.cands = candidates(spec, seed, rounds, self.shape, self.bonus)
         self.queue = [(c["key"], c["stage"], b) for c in self.cands for b in self.probes]
         self.total = len(self.queue)
         self.rows: list[dict] = []
@@ -453,12 +529,15 @@ class Job:
     def gid(self) -> str:
         """``gen-<hash>`` of the spec and seed: two runs of one link are one
         gauntlet in the store, two different links never collide. The shape is
-        hashed only when it isn't a line, so every link made before shapes
-        keeps its gauntlet's id, and so its bests and runs."""
+        hashed only when it isn't a line, and ``bonus`` only when it is set, so
+        every link made before either keeps its gauntlet's id, and so its bests
+        and runs."""
         parts = [self.spec.to_dict(), self.seed, self.rounds, self.probes, self.targets,
                  self.slack, self.unwon_last]
         if self.shape != "line":
             parts.append(self.shape)
+        if self.bonus:
+            parts.append({"bonus": self.bonus})
         raw = json.dumps(parts, sort_keys=True).encode("utf-8")
         return "gen-" + hashlib.blake2s(raw, digest_size=6).hexdigest()
 
@@ -492,7 +571,8 @@ class Job:
     def _round_ended(self, r: int) -> None:
         dealt = [c for c in self.cands if c["round"] <= r]
         stop, self._shown = settled(measure(dealt, self.rows, self.probes), self.spec.stages,
-                                    self.unwon_last, len(self.probes), self._shown, self.cols, self.free)
+                                    self.unwon_last, len(self.probes), self._shown, self.cols, self.free,
+                                    self.bonus)
         if stop:
             self.queue.clear()
 
@@ -500,11 +580,12 @@ class Job:
         if not self.done:
             return None
         measured = measure(self.cands, self.rows, self.probes)
-        if self.shape != "line":
+        if self.shape != "line" or self.bonus:
             columns, _alike = pick_shape(measured, self.cols, self.unwon_last)
             if not any(columns):
                 return None
-            return build_shape(self.gid, self.name, columns, self.targets, self.slack, self.lives)
+            return build_shape(self.gid, self.name, columns, self.targets, self.slack, self.lives,
+                               pick_bonus(measured, columns, self.bonus))
         picked = pick(measured, self.spec.stages, self.unwon_last)
         return build(self.gid, self.name, picked, self.targets, self.slack, self.lives) if picked else None
 
@@ -514,7 +595,7 @@ class Job:
 # --------------------------------------------------------------------------- #
 # The board's gauntlet page builds `#gauntlet-spec=<payload>`: the spec as
 # deflated JSON in base64url, as a settings token is, with the run's own options
-# beside it (`candidates`, `targets`, `slack`, `name`, `unwon_last`, `lives`, `shape`, and
+# beside it (`candidates`, `targets`, `slack`, `name`, `unwon_last`, `lives`, `shape`, `bonus`, and
 # `wants_listing` with `by_name`), which `Spec.from_dict` ignores.
 # `candidates` is the most rounds to deal (it once counted candidates per stage,
 # which a round deals one of). A spec is a recipe, not a result: it is never kept
@@ -562,10 +643,13 @@ def job_from_link(data: dict, seed: int) -> Job:
     listing = by_name if data.get("wants_listing") is True else None
     lives = data.get("lives")
     lives = lives if isinstance(lives, int) and not isinstance(lives, bool) else 1
+    bonus = data.get("bonus")
+    bonus = bonus if isinstance(bonus, int) and not isinstance(bonus, bool) else 0
     return Job(spec, spec.seed if spec.seed is not None else seed,
                rounds=max(1, min(MAX_ROUNDS, rounds)),
                targets=targets, slack=slack,
                name=" ".join(name.split()) if isinstance(name, str) else "",
                unwon_last=data.get("unwon_last") is not False, listing=listing,
                lives=max(1, min(gauntlet.LIVES_MAX, lives)),
-               shape=data.get("shape") if data.get("shape") in SHAPES else "line")
+               shape=data.get("shape") if data.get("shape") in SHAPES else "line",
+               bonus=bonus)

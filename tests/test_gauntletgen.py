@@ -348,3 +348,76 @@ def test_a_shaped_job_makes_a_gauntlet_the_game_reads():
     assert data is not None
     g = gauntlet.Gauntlet.from_dict(data)
     assert g is not None and gauntlet.problems(g) == []
+
+
+# --------------------------------------------------------------------------- #
+# Bonus stages
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("columns, every, at", [
+    (6, 0, []), (6, 1, [0, 1, 2, 3, 4]), (6, 2, [1, 3]), (6, 3, [2]), (6, 6, []), (2, 1, [0]),
+])
+def test_a_bonus_hangs_off_every_nth_column_but_never_the_goal(columns, every, at):
+    assert gg.bonus_columns(columns, every) == at
+
+
+def test_a_bonus_moves_the_id_and_the_deal_only_when_asked_for():
+    assert gg.job_from_link({**SMALL, "bonus": 0}, seed=0).gid == "gen-aa0b009f0167"
+    assert gg.job_from_link({**SMALL, "bonus": "x"}, seed=0).bonus == 0
+    assert gg.job_from_link({**SMALL, "bonus": 99}, seed=0).bonus == gg.BONUS_MAX
+    assert gg.job_from_link({**SMALL, "bonus": 1}, seed=0).gid != "gen-aa0b009f0167"
+    spec = dealer.Spec.from_dict({**SMALL, "stages": 4})
+    plain, more = gg.candidates(spec, 9, 2), gg.candidates(spec, 9, 2, bonus=2)
+    assert plain == gg.candidates(spec, 9, 2, bonus=0)
+    # Each round ends with one more deal, at the depth of the column after column 2.
+    assert len(more) == len(plain) + 2
+    assert [c["depth"] for c in more if c["round"] == 0][-1] == round(2 / 3, 4)
+
+
+def test_a_bonus_is_about_as_hard_as_the_column_after_it():
+    measured = [_w("easy", 0), _w("mid", 1), _w("mid2", 1, turns=52), _w("hard", 2), _w("hard2", 2, turns=53),
+                _w("top", 3), _w("unwon", 4, depth=1.0)]
+    columns, _alike = gg.pick_shape(measured, [1, 1, 1, 1])
+    assert [c[0]["key"] for c in columns] == ["easy", "mid2", "top", "unwon"]
+    bonuses = gg.pick_bonus(measured, columns, 1)
+    assert {c: m["key"] for c, m in bonuses.items()} == {0: "mid", 1: "hard", 2: "hard2"}
+    assert gg.pick_bonus(measured, columns, 0) == {}
+    # Too few left to fill every bonus: settling waits for another round.
+    few = [m for m in measured if m["key"] not in ("mid", "hard2")]
+    assert not gg.settled(few, 4, True, 4, None, [1, 1, 1, 1], bonus=1)[0]
+    assert gg.settled(measured, 4, True, 4, None, [1, 1, 1, 1], bonus=1)[0]
+
+
+@pytest.mark.parametrize("cols", [[1, 1, 1], [1, 2, 1]])
+def test_a_bonus_is_a_gated_dead_end_that_grants_a_life_and_is_no_goal(cols):
+    columns, i = [], 0
+    for w in cols:
+        columns.append([_w(f"s{i + j}", 1, systems=12 + 10 * j) for j in range(w)])
+        i += w
+    extra = _w("bonus", 1)
+    for m in [*(m for c in columns for m in c), extra]:
+        m["stage"] = {"players": 2, "nodes": 8, "seed": 1}
+    data = gg.build_shape("gen-x", "X", columns, None, 2, bonuses={0: extra})
+    g = gauntlet.Gauntlet.from_dict(data)
+    assert g is not None and gauntlet.problems(g) == []
+    bonus = next(s for s in g.stages if s.title == "Stage 1 bonus")
+    goal = len(data["stages"]) - 1
+    assert gauntlet.goals(g) == {goal} and gauntlet.grants_life(g, bonus.id)
+    assert [s.id for s in g.stages if gauntlet.grants_life(g, s.id)] == [bonus.id]
+    # Gated at the source's fastest probe win plus the slack, labelled a bonus.
+    assert g.lane_targets[(0, bonus.id)].turns == 52
+    assert gauntlet.lane_label(g, 0, bonus.id) == gauntlet.BONUS
+    # Drawn in the column after its source, below that column's stages.
+    cells = gauntlet.layout(g)
+    assert cells[bonus.id] == (1, cols[1])
+    assert "earns a life" in bonus.briefing[-1]
+    assert run.offered(g) and not run.linear(g)
+
+
+def test_a_line_job_with_a_bonus_makes_a_gauntlet_the_game_reads():
+    job = gg.job_from_link({**SMALL, "stages": 3, "candidates": 2, "bonus": 1}, seed=0)
+    _finish(job)
+    data = job.result()
+    assert data is not None
+    g = gauntlet.Gauntlet.from_dict(data)
+    assert g is not None and gauntlet.problems(g) == [] and len(gauntlet.goals(g)) == 1
+    assert sum(gauntlet.grants_life(g, s.id) for s in g.stages) == len(g.stages) - 3

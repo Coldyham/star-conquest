@@ -525,7 +525,9 @@ before the workflow's own `timeout-minutes` has to — and `BUDGET_SCALE` stays 
 for every ordinary caller, so a real game is untouched.
 
 **A player may ask for the same lift (2026-11-17).** The slow-setup modal (any
-bot's `setup_warning`) carries one tick, *Let the bots take their time*. A game
+bot's `setup_warning`) carries one tick, *Let the bots take their time*, shown
+only when a bot warned (`MenuState.slow_bots`): a campaign confirm raised alone
+has no bots to wait for. A game
 Start lets through with it ticked plays every turn at `ai.PATIENT_SCALE`, the
 worker's 100x, so its bots think as the leaderboard's bot column does; the
 session sets the scale around each turn it resolves (`Session.patient`), never

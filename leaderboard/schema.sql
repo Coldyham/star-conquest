@@ -175,13 +175,17 @@ create table if not exists public.score_checks (
   log_id     bigint,
   outdated   boolean not null default false,
   -- A hash of every board the replay passed through, '' when it didn't replay.
-  -- counted_scores counts one game once by it, whatever match_id it is posted under.
+  -- A record of which posts are the same game; nothing counts by it.
   game_digest text not null default ''
 );
 
 alter table public.score_checks add column if not exists log_id bigint;
 alter table public.score_checks add column if not exists outdated boolean not null default false;
 alter table public.score_checks add column if not exists game_digest text not null default '';
+
+-- counted_scores no longer counts a game once by its digest (docs/design/schema.md,
+-- "counted_scores and the crowns"), so nothing reads this index.
+drop index if exists public.score_checks_digest_idx;
 
 -- `outdated` was a verdict before it was a column. A lineup row reproduced; a
 -- rules row didn't.
@@ -682,10 +686,10 @@ group by config_key, tag;
 -- replay and is still unchecked or `missing` counts for its first 24 hours,
 -- the worker's slack. One posted before sc_legacy_cutoff() counts under the
 -- rule it was posted under: anything but a mismatch under current rules.
--- Only the first score posted for a match_id counts, and only the first for a
--- game (score_checks.game_digest), since a public replay can be uploaded again
--- under a fresh match_id. Nothing is stored, so deleting a score recomputes
--- everything that reads this.
+-- Only the first score posted for a match_id counts. The same game posted again
+-- under a fresh match_id counts each time (score_checks.game_digest is not
+-- consulted). Nothing is stored, so deleting a score recomputes everything that
+-- reads this.
 -- ---------------------------------------------------------------------------
 create or replace function public.sc_legacy_cutoff()
 returns timestamptz
@@ -709,14 +713,12 @@ where (c.verdict = 'verified'
            and s.submitted_at > now() - interval '24 hours')
        or (s.submitted_at < public.sc_legacy_cutoff()
            and not coalesce(c.verdict = 'mismatch' and not c.outdated, false)))
+  -- `e.match_id <> ''` restates the outer condition so scores_match_id_idx
+  -- serves this lookup. Without it each one rescans every score, once per map
+  -- in game_summary, and the home page outruns the 3 s statement timeout.
   and not exists (
     select 1 from public.scores e
-    where s.match_id <> '' and e.match_id = s.match_id
-      and (e.submitted_at, e.id) < (s.submitted_at, s.id))
-  and not exists (
-    select 1 from public.scores e
-    join public.score_checks ec on ec.score_id = e.id
-    where c.game_digest <> '' and ec.game_digest = c.game_digest
+    where s.match_id <> '' and e.match_id <> '' and e.match_id = s.match_id
       and (e.submitted_at, e.id) < (s.submitted_at, s.id));
 
 -- ---------------------------------------------------------------------------
@@ -775,13 +777,16 @@ select
   -- player_count: distinct players behind score_count, counted or not
   -- (daily-page.mjs: "of 4 scores posted by 3 players").
   (select count(distinct s.user_id) from public.scores s
-    where s.game_key = g.game_key)::integer as player_count
+    where s.game_key = g.game_key)::integer as player_count,
+  -- best_user_id: who holds the record, for "Can improve" (listing.mjs): a map
+  -- the viewer has posted on where this isn't them, or a bot leads.
+  best.user_id as best_user_id
 from public.games g
 join public.game_embargoes e on e.game_key = g.game_key
 left join lateral (
   -- The best counted score: one that doesn't count for a crown isn't the record
   -- either. Null when a map has scores but none counts.
-  select s.turns, s.lost, s.hand, s.by_name, s.user_name
+  select s.turns, s.lost, s.hand, s.by_name, s.user_name, s.user_id
   from public.counted_scores s
   where s.game_key = g.game_key
   order by s.turns asc, s.lost asc, s.submitted_at asc

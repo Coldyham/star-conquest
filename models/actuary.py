@@ -203,6 +203,10 @@ COST_LOOK_MS = 0.025
 LEARN_REACH = 8.0           # a rival garrison next door strikes whole at min(1, this times
                             # its learned chance of striking a garrison of ours that thin)
 NODE_CAP = 512              # boards remembered, least recently used dropped first
+# A temporary arm of Style: Learning (docs/design/learning.md, "Arms 1 and 2");
+# off plays exactly as before.
+LEARN_POOLED = False        # a rival's curve is the prior times one multiplier
+POOL_WEIGHT = 4.0           # pseudo-strikes the prior is worth in that multiplier
 RATIO_BINS = 31             # a ratio in tenths; the last bin is 3.0 and up
 PRIOR_WEIGHT = 4.0          # observations the prior is worth, per bin
 NEUTRAL, PLAYER = 0, 1      # target kinds
@@ -1334,7 +1338,24 @@ def _curves(state) -> dict[int, list[float]]:
     """Each player's strike curve on a player-held target, unpressed, as of this
     board."""
     models = models_for(state)
+    if LEARN_POOLED:
+        return {q: pooled_curve(models.get(q, EMPTY)) for q in sorted(state.players)}
     return {q: strike_curve(models.get(q, EMPTY), PLAYER, 0) for q in sorted(state.players)}
+
+
+def pooled_curve(model: Model) -> list[float]:
+    """The prior's curve on a player-held target, unpressed, times one multiplier:
+    strikes seen on player targets over strikes the prior expected there, each
+    with `POOL_WEIGHT` of the prior added."""
+    seen = expected = 0.0
+    for pressed in (0, 1):
+        row = PLAYER * 2 + pressed
+        base, prior = row * RATIO_BINS, PRIOR_STRIKE[row]
+        for b in range(RATIO_BINS):
+            seen += model.strikes[base + b]
+            expected += (model.strikes[base + b] + model.passes[base + b]) * prior[b]
+    m = (seen + POOL_WEIGHT) / (expected + POOL_WEIGHT)
+    return [min(1.0, m * x) for x in PRIOR_STRIKE[PLAYER * 2]]
 
 
 def _fold(models: dict[int, Model], seen: dict[int, Model]) -> dict[int, Model]:

@@ -1,8 +1,8 @@
 # The weekly campaign: crowns, embargoes, the grace period
 
 The board's campaign meta-map and the records around it: crowns, embargoes
-and the rules in full; the grace period after a lost neighbour; and the
-campaign fleets proposal (decided against). Split out of
+and the rules in full; and the grace period after a lost neighbour. Campaign fleets, decided
+against, are in [`campaign-fleets.md`](campaign-fleets.md). Split out of
 [`leaderboard.md`](leaderboard.md); the tables are in [`schema.md`](schema.md).
 
 ## Crowns, the weekly campaign and embargoes
@@ -16,7 +16,8 @@ campaign fleets proposal (decided against). Split out of
   the average best turns) and the map page's "Play this map" target: a `verified` score counts, an unchecked or `missing` one that names a
   replay counts for its first 24 hours, one posted before 2026-10-15 counts
   unless it is a `mismatch` under current rules, and only the first post of a
-  match, or of a game however it is re-uploaded, counts (reasons:
+  match counts, though the same game posted again under a fresh match counts
+  again (reasons:
   [`schema.md`](schema.md), "counted_scores and the crowns").
   Nothing is stored, so moderation recomputes them for free.
   `js/crowns.mjs` only orders rows; `tests/test_crowns_sql.py` runs the SQL
@@ -33,8 +34,9 @@ campaign fleets proposal (decided against). Split out of
   `settings.randomise_knobs` — the menu's dice, so never below a
   `settings.ROLL_FLOORS` entry (sight 0 is opt-in only), and a played config
   below one is never a node either; nor is a setup, rolled or played, that
-  fails `starts_in_time` (see "A node you can start on"); a symmetric node whose config names no `layout`
-  rolls one of `mapgen.SYMMETRIC_LAYOUTS`), and a ring of homes, one lane each off the edge
+  fails `starts_in_time` (see "A node you can start on"); every symmetric node
+  rolls one of `mapgen.SYMMETRIC_LAYOUTS`, and a config's layouts are one family:
+  "A config's layouts are one family"), and a ring of homes, one lane each off the edge
   nodes `mapgen.peripheral_starts` picks. A *cut node* (`cut_nodes`: one whose
   loss splits the field, so a single par-tight score there walls off what lies
   behind it) gets one of the week's biggest maps and never a "?"; meshing the
@@ -156,6 +158,22 @@ out, and `_mystery` rolls its knobs again until they pass.
   shows it as one again. It labels the slow node but still deals it, and
   flags the playable rolled ones too.
 
+**Nor may its bots warn that they will play slowly** (`campaign.plays_quickly`,
+built 2026-12-09): no node deals a setup on which `settings.setup_warnings`,
+the menu's "This setup may play slowly", has anything to say with the player
+in seat 1. The week of 2026-12-07 dealt a "?" (`b622edd7eb7f8742`) whose
+random seats drew Knower at Search beside Actuary on 19-turn lanes: ~12 s a
+turn wanted against a 150 ms guard, so a one-turn look-ahead, and 135 turns to
+win. The daily's dealer already refused such a deal (`dealer.deal`).
+
+- A random seat's pick comes from the seed, so the check runs per seed:
+  `_from_family` tries fresh seeds (`_quick_seed`) and, if none passes, another
+  family is drawn (`_from_families`); `_mystery` rolls the whole "?" again,
+  knobs, size and seed together. `families` drops a config only when the bots
+  it chose by hand warn whatever the seed.
+- *Measured on the pool of 2026-12-09* (211 families): it drops one family and
+  redraws about one seed in ten; ten weeks build in 2 s.
+
 ## Field maps by size
 
 **Built 2026-12-01.** The worker drew every node uniformly over config
@@ -188,6 +206,37 @@ nodes and scaled in proportion (fewest rounded down, most up; `band_limits`):
   nodes): the old draw put 37 of 50 weeks outside these limits and 12 had five
   or more maps under 10 systems; with the bands none is outside, averaging 3.2,
   4.7, 2.5 and 1.6 per band. Weeks already dealt are stored and never move.
+
+## A config's layouts are one family
+
+**Built 2026-12-09.** A family's mode is drawn by its plays, and a random
+deal turns symmetric a quarter of the time (`SYMMETRIC_CHANCE`) while its
+symmetric plays are under a fifth of its random ones (`SYMMETRIC_SHARE`), so
+the week's symmetric share should settle. It never did: a turned node rolled
+its layout, and `family_key` kept `layout`, which a setup carries unless it is
+`hub`. Three turned nodes in four, once played, were a new family played only
+symmetric, drawn as often as any other and always dealt symmetric, while the
+family they came from never reached its share and kept turning.
+
+On the public data for the week of 2026-12-07: of 202 families, 55 were
+symmetric-only on `ring`, `wheel` or `core` and only 9 had plays in both modes;
+a week's symmetric nodes went from 1 in 16 (2026-10-05) to 6 to 10 in 16 from
+2026-10-19 on. The expected symmetric share of a draw was 52%, and would have
+climbed toward about four in five as every random family grew its three
+layouts.
+
+So `layout` is left out of `family_key`, and every symmetric deal rolls one.
+That folds the spin-offs back (expected share 47%), and it no longer climbs:
+past the share, the week deals each mode in proportion to its plays. A layout
+people chose is no longer kept on its node. What stays high is players' own
+choice: about one family in five is played only symmetric. Not counting the
+campaign's own deals toward a family's plays (its node seeds are in
+`campaigns`) was measured at 42% and left out, as more machinery than the
+difference warrants.
+
+**The aim: 20% to 50% symmetric.** A week should have a few symmetric nodes
+but fewer than half. 47% is inside it, at the top; whether it holds there is
+open (`open.md`).
 
 ## Node names: lunar craters
 
@@ -234,8 +283,8 @@ Like a star's name, it is flavour: a node is keyed by its `id` everywhere, and
 ## The week's replay
 
 The campaign page can play the week back. Under the map are a scrubber and
-play/step buttons, and under the standings is a stacked chart of field nodes
-held over time. Both are worked out from the same `fold`, never stored:
+play/step buttons, and beside it is a stacked chart of field nodes held over
+time. Both are worked out from the same `fold`, never stored:
 
 - **One frame per move** (`campaign.weekHistory`): `fold`'s `onMove` hook
   snapshots `holders` after each move. `fold` replaces a holder's entry
@@ -246,8 +295,9 @@ held over time. Both are worked out from the same `fold`, never stored:
   is the live map, so the replay can't disagree with it.
 - **"Now" is the end of the scrubber, and only there is the page live**: the
   cyan "you can attempt" rings and the attempt note appear only at "now". A
-  past frame shows who held what then, rings the node that move changed in
-  gold, and captions the move.
+  past frame shows who held what then and rings the node that move changed in
+  gold. Every frame, "now" included, captions its move, so the caption under
+  the map reads the same at every step.
 - **The chart counts field nodes, not homes** (`campaign.fieldCounts`), as the
   standings do, since field nodes win the week. It is out of the whole field,
   so the empty space above the bands is what's still unclaimed. Bands follow
@@ -260,6 +310,20 @@ held over time. Both are worked out from the same `fold`, never stored:
   a busy evening a short staircase. Moves gives every move one even step, the
   same steps as the scrubber, so a flurry can be read move by move. The
   scrubber itself always steps by move.
+- **The page's layout follows the width** (`style.css`, `.campaign-layout`).
+  On a phone it is one column. From 56rem the chart heads a right-hand column
+  with the moves under it, the two being one story. From 80rem the map is in
+  the middle, with the node card and standings on its left. The week's arrows
+  and the status line head the map's column, since what they say is about the
+  map. In both wide layouts the moves column is only as tall as the rest, its
+  list taken out of flow, until Show more.
+- **The moves read at a glance**: an icon per kind of move (home, claim,
+  take, match, fortify) in the mover's colour; every name in its colour (a
+  lighter `playerHue`); a take or fortification's beaten score (`fold`'s
+  `was`); every node name a link to `?node=` that selects it in place, and
+  in the moves also takes the scrubber to that move.
+- **The replay bar is built once and then updated.** Rebuilding it on each
+  step dropped a drag on the scrubber after one move (fixed 2026-12-10).
 - *Not built:* a 3D map with height for score. Height on a projected map
   can't be read against a baseline, nodes hide one another, and the score that
   holds a node is already in its panel. Time is what the week was missing.
@@ -582,6 +646,64 @@ At 5 a day with defence charged, every refusal falls in a contested week (1 on
 one-player weeks refuse nothing. It is the step to take if 4 feels too tight in
 playtests, or if more players spend more of the week trading nodes back.
 
+**The first capped week, 7 Dec** (counted 2026-12-14 through `fold`): 4 a
+day on the 12-node field, 28 moves each, the same two names as the three
+contested weeks before it, which were uncapped. A spend is a claim, a steal or a fortification; a
+"first steal" is the first time a node's first claim was beaten, and its cut is
+the share of the claim's turns it saved:
+
+| Week | Rate | Spends (winner / other) | Steals | Fortifications | Field all taken | First claims stolen (within 6 h) | First steal's cut, median |
+|---|---|---|---|---|---|---|---|
+| 16 Nov | none | 21 / 11 | 18 (56%) | 2 | Wed | 8 of 12 (3) | 13% |
+| 23 Nov | none | 22 / 32 | 32 (59%) | 10 | Tue | 11 of 12 (1) | 11% |
+| 30 Nov | none | 26 / 9 | 16 (46%) | 7 | Wed | 7 of 12 (2) | 17% |
+| 7 Dec | 4 a day | 22 / 13 | 20 (57%) | 3 | Thu | 8 of 12 (6) | 29% |
+
+(On 23 Nov the other name made more spends but lost the week.)
+
+- **The Monday sweep was braked.** The winner made 4 moves on Monday (2
+  claims, 2 steals) and was out by 07:06, against 14 on 30 Nov's Monday; out
+  again on Wednesday afternoon. The last neutral node went on Thursday morning,
+  a day later than the contested weeks before.
+- **Defence got dearer, as meant.** 3 fortifications against 7 to 10, all from
+  moves to spare late in the week, two of them on a node never attacked.
+- **Steals were no larger a share** of the moves.
+- **First claims were rougher.** 6 of the 8 first steals came within 6 hours
+  of the claim, 4 within the hour, and they cut twice as many turns as before.
+  It fits the trade the allowance was meant to make (a quick first post is
+  beatable, and a steal is one move for a swing of two), but the four within
+  the hour were all on 5- to 7-system maps, where a retry takes minutes, so
+  the maps account for part of it.
+- **Two wins were refused, both the winner's, and both told first.** Out of
+  moves, they played on to find a better line, posted it to keep its replay
+  (a signed-in player can watch their own; downloading the log was the
+  private way), and recreated it after midnight at the same score. The
+  signposting was enough, and being out of moves became time to refine. A
+  posted score is public, though, and in the week's best, so a saved line
+  tells the holder a better one exists.
+- **Moves left on Sunday measure idleness, not slack.** The other name ended
+  with 15: their last post was Friday night, and Saturday and Sunday added 8.
+  The winner ended with 6, Sunday's 4 and 2. A banked allowance grows by the
+  rate every day nobody plays, so the pool at the end says who stopped, not
+  whether the rate is loose. What tells is how often a player hits zero
+  mid-week: the winner twice, the other name once (Monday), and none of their
+  wins refused.
+- **The map decided it more than the rate.** Every home had one lane. The
+  other name's home was nearer five field nodes, four of 5 to 7 systems and
+  one of 17 (41 systems); the winner's six came to 134. The small maps were
+  quick for the winner to contest (two of them stolen within half an hour of
+  the claims), while the other name never posted on four of the winner's long
+  maps, which were the margin: 10 to 2, 6 to 2 on the eight contested nodes. A
+  move costs one whatever the map's size, so a long map is defended by its
+  length.
+- **At 3 a day** (refolded, knock-on included) the winner would have made 18
+  moves rather than 22 and the other name 12 rather than 13, with the same
+  result, and only 9 of 12 field nodes would be in reach by Wednesday.
+
+So 4 a day stays: judge the next contested week by how often players run out
+mid-week, not by what is left on Sunday. (The 14 Dec week was dealt at 4
+before this count.)
+
 ### The rule
 
 - **The allowance is banked.** After day *d* of the week (Monday is day 1,
@@ -830,170 +952,3 @@ field and `scores` column, `campaign_scores` passing the column through, the
 link and the page's join flow, and the group in the picker. Tests in
 `leaderboard/tests/campaign.test.mjs` and `tests/test_campaign.py`.
 
-## Campaign fleets (decided against)
-
-**Decided against (2026-10-26):** the grace period, as built, is the answer.
-A proposal for giving the campaign meta-map real-time lanes and fleets, written
-up so it can be argued over and playtested before any of it is built. Nothing
-here is in the code. The rules in force are in "Crowns, the weekly campaign and
-embargoes" in this file. Noted for another look if claimed names are taken
-up widely: "Revisit if claimed names take hold", below.
-
-Since this was written, "The grace period" in this file has dealt more
-cheaply with the stolen neighbour. A cooldown for the Monday sweep was tried
-and dropped (same section, "Decided against: a cooldown between moves"), so
-fleets' remaining case is the sweep and the warning, and they still have to
-justify a stored table and a per-person credential.
-
-### The problem
-
-`fold` (`js/campaign.mjs`) asks one question of a win on a field node: did this
-player hold a neighbour *at the moment the score was posted*?
-
-```js
-if (![...links.get(nodeId)].some((other) => holds(key, other))) continue;
-```
-
-A score that fails is dropped with no trace. It is never banked against a later
-neighbour, and `campaign.test.mjs` pins that ("a field node is taken only from
-next to something you hold"). Three things follow:
-
-- **A neighbour stolen mid-game voids the game.** You start a node while you
-  hold its neighbour, someone beats your score on that neighbour before you
-  post, and your win counts for nothing. Nothing you could have seen warned you.
-- **No warning of an attack.** A holder learns their node has gone only when
-  the score that took it is already posted.
-- **The week can be swept at the start.** Nothing paces a run of captures but
-  how fast you can play, so one keen player starting at Monday 00:00 UTC can
-  take a chain of nodes before anyone else has opened the page.
-
-### The model: a launch is a move, and a move is a row
-
-Each player has a fleet, which is a claim in transit along one lane of the
-meta-map.
-
-- **A new append-only table**, `campaign_launches (week_start, from_node,
-  to_node, user_id, launched_at default now())`. The server stamps
-  `launched_at` and the client can never set it. Like `scores`, a row is a
-  claim, not a fact: **any row is accepted, and `fold` ignores invalid ones.**
-  That keeps "who holds what is never stored" true. The standing is still a
-  replay, now of launches plus scores, so moderation still recomputes it for
-  free.
-- **A launch is valid** when, at `launched_at`, the player holds `from_node`,
-  the two nodes share a lane, and the player has no other fleet in flight or
-  in its window. One fleet per player is the main brake on a sweep.
-- **Arrival** is `launched_at + hours` for that lane, and it opens a window of
-  `WINDOW_HOURS`. A counted, hand-played win on `to_node` posted inside the
-  window is a move. **Losing `from_node` after launch does not cancel it**, so
-  the claim is locked at launch, and that fixes the stolen-neighbour case. You
-  start a game knowing whether it can count.
-- **A window that closes with no win just ends**, and the player may launch
-  again. Recall and retreat are left out. They would add a rule without
-  adding a choice anybody needs.
-- **Homes stay as they are.** No fleet is needed to claim an empty home. A home
-  is where a player's first launch starts, and it still can't be taken, so it
-  is still the way back for anyone who loses the field.
-
-What a fleet does *not* change: the bar to take a node. An empty node falls to
-any qualifying win, and a held one only to a strictly better score
-(`compareScores`, so a tie defends).
-
-### Collisions fall out of the existing rules
-
-Fold launches, arrivals, window closes and scores as one timeline, in time
-order. When two players' windows overlap on one node, the first counted win in
-either window takes it if it is empty. After that, a win in the other window
-must strictly beat the new holder. In effect the best score wins, and the
-earlier one wins a tie. That is the same thing that happens today when two
-neighbours race for a node, so no new rule is needed.
-
-### What the warning is, honestly
-
-The campaign page would show every fleet in flight, with its source, target
-and ETA. A holder's answer is the one the rules already give: better your own
-score on the node to fortify it, so an attacker must beat the new score.
-
-It warns of a *claim window*, not of play. An attacker can play the node's map
-whenever they like, before launching or during the flight, and post when the
-window opens. The embargo is what stops them copying the holder's replay, so
-the warning hands over no information beyond the target and the time.
-
-### Lane length
-
-Hours per lane come from the node coordinates `tools/campaign.py` already
-writes (`x`, `y`, in mapgen world units), scaled by `HOURS_PER_UNIT`. Store
-them in the graph rather than having the page recompute them, so rounding is
-decided once. Lanes become `[a, b, hours]`. `neighbours()` destructures only
-the first two, so it reads the new form unchanged. Bump `GRAPH_VERSION` to 2,
-and keep folding version-1 weeks under the current rules so past weeks don't
-change.
-
-The knobs to playtest are `HOURS_PER_UNIT`, `WINDOW_HOURS` and fleets per
-player. Back of the envelope: with one fleet and a mean lane time of T hours, a
-player makes at most about 168 / T moves a week. At T = 12 that is 14 moves on a
-12-to-40 node field, few enough that latecomers still arrive to a contested
-map. Measure the real distribution of lane lengths on a few generated weeks
-before choosing the scale. Homes sit `HOME_OFFSET` out, which is longer than many
-field lanes, so they may want their own fixed time.
-
-### Identity: claimed names
-
-Names were not identities, and a forged *launch* was the case that made that
-matter (a fleet spent where you didn't send it). Claimed names close it for
-anyone who wants it closed; the full design is "Claimed names" in
-[`leaderboard.md`](leaderboard.md). A campaign launch is a posted score, so the
-same check covers it, and the per-week campaign token once proposed here is no
-longer needed.
-
-### What building it would touch
-
-For a later plan, not this one: `schema.sql` (the table, its RLS and grants, a
-view for the page to read), a new function in `netlify/functions/`, `fold`
-(the merged timeline, behind a version-2 branch) and `canAttempt` in
-`js/campaign.mjs`, the campaign page (a launch control, fleets in flight),
-`tools/campaign.py` (lane hours, `GRAPH_VERSION`), and tests in
-`leaderboard/tests/campaign.test.mjs` and `tests/test_campaign.py`.
-
-### Decided against: a play-by-post duel on a collision
-
-When two fleets meet at one node, the obvious game answer is to make them
-fight: open a play-by-post match between the two players and give the node to
-its winner. Set aside, for three reasons:
-
-- **It is a different game.** A node is a challenge against bots on one fixed
-  map. A match between two people is another setup on another board, so its
-  result says nothing about the node.
-- **Somebody may never turn up.** A duel needs both players. The best-score rule
-  needs neither to wait on the other.
-- **It drags play-by-post's deadline machinery into the campaign**, where a
-  week-long clock is already running.
-
-The best-score rule settles a collision with what already exists.
-
-### Revisit if claimed names take hold
-
-**Noted 2026-11-03, not reopened.** The credential that weighed against fleets
-now exists, so the cost has narrowed to the stored table and the design work.
-Worth another look if claimed names are deployed and widely taken up. Three
-things to work out first:
-
-- **Opt-in identity.** Claiming a name is optional, and a launch needs it. So
-  either the campaign field needs sign-in, or players who haven't signed in
-  have no fleet and play a weaker campaign than those who have. Both are only
-  acceptable if nearly everyone has a claimed name anyway.
-- **Does arrival need a notification?** An arrival opens a window, so a player
-  needs to know when it opens and when it closes: "your fleet has reached node
-  6; you may post a score on it for the next N hours". The page can show ETAs,
-  but anything more is new machinery (web push through the service worker, or
-  email, which needs stored addresses). The model above also lets a player play
-  the node's map at any time and *post* inside the window. Whether arrival
-  should gate the attempt instead, so a notification means "you may now try
-  it", is itself open.
-- **It may simply be annoying.** Wait timers are the mechanic that mobile games
-  sell gem shops against, and their incentives are the bad ones: checking in on
-  a clock, and getting up in the night because a window closes before morning.
-  If fleets come back, the guard is a window long enough to always span a
-  waking day (`WINDOW_HOURS` ≥ 24, or arrivals snapped to a fixed daily time),
-  no cost for a missed window beyond launching again, and nothing ever to buy
-  or speed up. Playtest it this way: if a player feels they *have* to look at
-  their phone, the design has failed, however well it paces the week.
