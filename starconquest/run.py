@@ -15,10 +15,11 @@ bests keep only the best game on each stage. A step is written when its game
 starts and again the moment it is decided, never only at the end.
 
 **A run judges only its own game.** Each step names its game's log. Only that
-game's result moves the run, and only once. A Retry, a rewind or a fork after
-it is decided is free play and leaves the run alone, so nothing needs blocking
-there. While the game is undecided it plays ironman (no History or Undo, so no rewind),
-and the Hint is not offered.
+game's result moves the run, and only once. A rewind or a fork after it is
+decided is free play and leaves the run alone, so nothing needs blocking there.
+While the game is undecided it plays ironman (no History, Undo, Autoplay or
+Hint), and Retry gives the game up as lost, after asking (``app.give_up_run``):
+a life spent and the stage played again, or the run's end on its last.
 
 **Quitting doesn't escape it.** The active step's log is kept in ``webstore``
 as well as on disk, rewritten every turn (``keep_log``), because ``games/`` is
@@ -476,8 +477,7 @@ def finish(run_id: str, log_name: str, outcome: str, turns: int, lost: int,
     (``gates_left``): meeting one is MET, any other win MISSED. A game that
     costs a life ends the run only on its last life, and a win on a goal of
     ``g`` completes it. None (and nothing written) when the run is not active or
-    that game is not its undecided one: a fork or a Retry of a run's stage is
-    free play."""
+    that game is not its undecided one: a fork of a run's stage is free play."""
     r = next((x for x in runs() if x.id == run_id), None)
     if r is None or r.status != ACTIVE or r.playing is None or r.playing.log != log_name:
         return None

@@ -460,11 +460,13 @@ def footer(state: GameState, ui: Ui) -> list[FooterButton]:
     # clock here for either control to run, and a client that ran one anyway
     # would resolve a turn the others had not agreed to. Taken away rather than
     # guarded, the same treatment End Turn gets while we are waiting — and
-    # `_FOOTER_RECTS` zeroes both, so neither answers a tap either.
-    if not ui.in_pbp:
+    # `_FOOTER_RECTS` zeroes both, so neither answers a tap either. Ironman
+    # takes Autoplay away while the game is undecided (`Ui.can_autoplay`) but
+    # keeps Play.
+    if ui.can_autoplay(state):
         specs.append(("autoplay_button_rect", "Take control" if ui.autoplay else "Autoplay", "A", "active" if ui.autoplay else "blue", 6, "right"))
-        if not ui.autoplay:
-            specs.append(("play_pause_rect", "Pause" if ui.playing else "Play", "P", "active" if ui.playing else "blue", 7, "right"))
+    if not ui.in_pbp and not ui.autoplay:
+        specs.append(("play_pause_rect", "Pause" if ui.playing else "Play", "P", "active" if ui.playing else "blue", 7, "right"))
     # Fast forward: only while the human is knocked out and the match plays on, so
     # the rest of it can be watched at speed rather than a turn every 350ms. Same
     # gate the F key goes through, so the button is drawn exactly when it means
@@ -927,6 +929,18 @@ def confirm_hint(ui: Ui, advisor: str) -> tuple[str, str, str]:
              f"position this turn, leaving out any your orders already make."
              f"\n\nUsing a hint makes this game ineligible for {stake}."),
             "Show hint")
+
+
+def confirm_give_up(ui: Ui) -> tuple[str, str, str]:
+    """The ask before Retry in a run's undecided game, which gives the game up
+    as lost: title, body and the confirm button's word. ``ui.run_lives`` is the
+    lives as the game began, 0 where the run doesn't count them (one life)."""
+    if ui.run_lives > 1:
+        left = ui.run_lives - 1
+        return ("Give up this game?",
+                f"It counts as a loss and costs a life ({left} left), then this stage starts again.",
+                "Give up")
+    return "Give up this game?", "It counts as a loss, and this is the run's last life: the run ends.", "Give up"
 
 
 def confirm_quit() -> tuple[str, str, str]:

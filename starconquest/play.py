@@ -189,9 +189,11 @@ def key(state: GameState, ui: Ui, name: str, shift: bool = False) -> str | None:
         # shared match has no room for: its turns advance when the last seat
         # submits. Dead here exactly as their footer buttons are (`render`), so
         # the key and the button cannot disagree about it.
+        if name == "a":
+            return "toggle_autoplay" if ui.can_autoplay(state) else None
         if ui.in_pbp:
             return None
-        return "toggle_play" if name == "p" else "toggle_autoplay"
+        return "toggle_play"
     if name == "f":
         # main gates this on the human actually being knocked out (see
         # Ui.can_fast_forward); from here it is just another action string.

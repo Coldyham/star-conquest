@@ -1183,6 +1183,44 @@ def test_a_run_with_lives_offers_try_again_and_the_list_after_a_loss(session, ga
     assert setupmenu.picked_gauntlet(session.menu).id == "lives"
 
 
+def test_retry_in_a_run_gives_up_a_life_after_asking(session, games, monkeypatch):
+    """Retry (T) in a run's undecided game is not a free-play fork: it asks,
+    then writes the game as lost and plays the stage again as the next step;
+    on the last life it ends the run and goes back to the list."""
+    from starconquest import gauntlet, setupmenu
+    from starconquest import run as gauntlet_run
+    _call(session, "boot", page=PAGE, store={})
+    _menu(session, "menu.open", first=True)
+    _menu(session, "menu.press", key="tutorial")
+    g = gauntlet.Gauntlet.from_dict({**_chain_data("lives"), "lives": 2})
+    assert g is not None
+    monkeypatch.setattr(gauntlet, "every", lambda: [g])
+    session.menu.gauntlets, session.menu.gauntlet_pick = [g], 0
+    _menu(session, "menu.press", key="gauntlet_pick_inc")
+    res = _menu(session, "menu.press", key="run_start")
+    if "game" not in res and res["menu"]["modal"]:
+        res = _menu(session, "menu.press", key=res["menu"]["modal"]["go"]["key"])
+    ui = session.ui
+    assert ui.run_id and ui.can_retry
+    ui.briefing_open = False
+    assert _menu(session, "ui.key", name="t")["action"] == "retry"
+    res = _menu(session, "game.action", name="retry")
+    modal = res["modal"]
+    assert modal["then"] == "run_give_up" and "1 left" in modal["body"] and session.ui is ui
+    assert gauntlet_run.active().steps[-1].outcome == ""       # asking changes nothing
+    res = _menu(session, "game.action", name="run_give_up")
+    assert res["fresh"] and session.ui is not ui and session.ui.run_id == ui.run_id
+    r = gauntlet_run.active()
+    assert r is not None and [s.outcome for s in r.steps] == [gauntlet_run.LOST, ""]
+    assert session.ui.run_lives == 1 and r.steps[-1].stage == 0
+    # The last life: the ask says the run ends, and giving up does end it.
+    assert "run ends" in _menu(session, "game.action", name="retry")["modal"]["body"]
+    res = _menu(session, "game.action", name="run_give_up")
+    assert res["menu"]["menu"]["tutorial"] is not None and session.ui is None
+    assert gauntlet_run.active() is None
+    assert setupmenu.picked_gauntlet(session.menu).id == "lives"
+
+
 def test_a_daily_link_fetches_the_day_onto_the_menu(session, games):
     from starconquest.settings import Settings as _S
     _call(session, "boot", page={**PAGE, "hash": "#daily"}, store={})

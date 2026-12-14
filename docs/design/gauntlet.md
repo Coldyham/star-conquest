@@ -390,6 +390,12 @@ one built on the board with "Beat the best bot". Boons stay parked in
   record. While the game is undecided it
   plays ironman (no History or Undo, so no rewind), and the Hint is
   not offered (`Ui.can_hint`).
+- **Retry in a run's undecided game gives it up** (built 2026-12-13). It used
+  to fork a fresh game the run didn't record, dropping the player into free
+  play without a word. Now it asks (`hud.confirm_give_up`, saying the lives
+  left or that the run ends), then writes the game as `LOST`
+  (`app.give_up_run`): a life spent and the same stage played again as the
+  next step, or, on the last life, the run over and the gauntlet list back.
 - **Quitting doesn't escape a bad game.** Continue run resumes the step's own
   log, never a fresh copy of the stage (`main.open_run`), and so does the boot
   resume prompt when the latest game is the run's (`run.is_playing`). On the
