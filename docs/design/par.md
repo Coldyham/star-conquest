@@ -761,7 +761,8 @@ stream is reseeded once a board, not once a child.
   K = 5 still outgrows 200,000 boards by depth 6.
 - *11-21, from the opening search's 24-turn bound:* no plan of 3 launches can reach marshal (the
   root is dropped at once); K = 4 exact in 24 s, K = 5 exact in about 350 s on three workers.
-  K = 6 is the open question: see the full run below.
+  K = 6 from 25 (four workers) did not finish: by depth 14 it had hit the million-board cap,
+  at the 1,800 s budget. The people's 21/13 trims to 6 launches, so K = 6 is where it sits.
 - *A full search over every order set* gains nothing from the bound, which needs a launch limit:
   11-10's proof (floor 8, par 9) reached the same depth 5 in 300 s, about 15% faster on one
   process. Proofs still finish only near the floor; four workers make each about three times as
@@ -779,10 +780,14 @@ worse, 31/5, and was dropped.
 K up to 8 (`--patience 9`, so a pass that finds nothing does not stop it) until a pass does not
 finish, gives local search 300 s, and stops starting passes after `--deadline 7200` (`par_best`,
 counted per day; a rerun resumes), so that two days still fit the job's 300 minutes.
-The whole of `par_best` on 11-21 with these settings: the beam 31/24 in 90 s, K ≤ 3 exact in 2 s,
-the opening search **27/17** in 1,613 s, local search **26/14** in 300 s, K = 4 exact in 7 s,
-K = 5 **25/12**, exact, in 365 s (the old code's run had stopped at 24/10, `exact_up_to` 0).
-K = 6 and on were still running when this was written.
+The whole of `par_best` on 11-21 with these settings (one machine of four cores): the beam 31/24
+in 90 s, K ≤ 3 exact in 2 s, the opening search **27/17** in 1,613 s, local search **26/14** in
+300 s, K = 4 exact in 7 s, K = 5 **25/12**, exact, in 365 s, then K = 6 cut off at 1,805 s: par
+**25/12, `exact_up_to` 5**, in about 72 minutes. The old code's run ended at 24/10 with
+`exact_up_to` 0: its local search had started from a different opening (28/18) and found a
+better line, which no pass up to 5 launches can reach. Local search is the stage that varies;
+300 s more of it from the final 25/12 (153,528 trials) found nothing, so a second local search at
+the end was not added. What is now known: no line of at most 5 launches wins before turn 25.
 
 ## Next, if it goes further
 
