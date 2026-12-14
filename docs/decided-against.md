@@ -120,6 +120,7 @@ nor rejected are in [`open.md`](open.md); the file index is
 - learner.md · Thinning a rival's source by its expected launch (Trust): 44% against actuary, worse than Raise; a source sends nearly all or nothing, so an expected value is the wrong thing to deduct. *Trusting a prediction.*
 - learner.md · Trusting confident calls (p 0.5+) against a rival once 70% have come true (Sure): indistinguishable from Raise; the gate stays shut against actuary and opening it against marshal buys nothing. *Trusting a prediction.*
 - learner.md · Splitting a strike into "does this source strike at all" and "which target": behind the per-target curve on strike chance in all 8 cell-runs, its prior too; did not separate the bots. Deleted. *Sizing a strike to its target, and splitting the strike from the target.*
+- learner.md · A fixed people prior (the roster prior times the person's median multiplier, 1.25), or the pooled multiplier started there: worse than the prior for both players, and no better than starting at 1. *Again, on 989 games and two players.*
 
 ## learning.md
 - learning.md · Raise (each predicted strike added as a fleet), with or without keeping only the strikes we could not answer after seeing them: level with actuary; a prediction that can only add threat only adds caution. Its file was deleted when the model joined actuary. *What was measured, and what failed first.*
@@ -129,6 +130,7 @@ nor rejected are in [`open.md`](open.md); the file index is
 - learning.md · Learning's memory of each rival, as against the prior curve alone: never better (9,600 paired games), worse against Planned (z -2.29). The flag is removed and the memory still ships. Dropping it (and with it the oracle claim): decided against; the memory is to be improved against people instead. *Memory off: the prior alone.*
 - learning.md · In Learning's risk: a rival garrison's learned guard kept home (z -2.08 against marshal), a strike all-in or sized at the prior's split (-2.20, and -2.96 against Planned), a rival's garrisons next door striking together (-2.50), `PRIOR_WEIGHT` 1 (null), and pressed with guard, with guard and size, and with guard and joint (all worse). The pressed row alone leans better, but not significantly. *Five more arms, and three combinations.*
 - learning.md · The counter-strike: a reserve next to a rival valued by that rival's learned empty rate. It failed confirmation on fresh seeds and did no better than the prior rate against the roster. Against people it is untested. *The counter-strike.*
+- learning.md · A source's chance compounded over its exposure, 1 - prod(1 - curve), in place of the `LEARN_REACH` clip (arm 1, 2026-12-14): worse against marshal (z -2.55, with pooled -2.69); a near source reads as a small chance, so Learning thins where the counter-punch lands. *Arms 1 and 2, built and measured.*
 - learning.md · Income made convex in a system's richness (`RICH_EXP` 0.5 / 1 / 2, income scaled by (income / board mean) to that power): worse than stock Learning against marshal at every exponent (-3.0 / -3.3 / -10.9 points), in the rich-home cells too. *Arm 4, built and measured.*
 
 ## convoy.md

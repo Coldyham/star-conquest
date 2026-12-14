@@ -254,7 +254,9 @@ line gives only the verdict. Ideas that lost are in
 - learner.md · **The prediction check (`tools/learner_check.py`).** Four predictors, Brier and ship error; the model separates guard and evacuation, not the strike curve.
 - learner.md · **Sizing a strike to its target** (kept), **and splitting the strike from the target** (deleted).
 - learner.md · **Predicting people (`--logs public`).** Memory beats the prior on people; `TRUST_HUMAN` backed off.
+- learner.md · *Again, on 989 games and two players (2026-12-14).* Every curve beats "they hold" by a fifth; memory and one pooled multiplier beat the prior for both players, the multiplier early and on short games; a bot run as the person still loses to "they hold"; a fixed people prior (x1.25) is worse than none; take-back turns strike more (25.5% against 18.3%).
 - learner.md · **The person's habits (`tools/human_habits.py`).** Posted games vs roster self-play; people empty frontiers with relief covered far more than bots.
+- learner.md · *Take-back turns, and a second player (2026-12-14).* Playstyle readings by player and with replayed turns dropped: replayed turns attack at 1.05x with half the cover; the panel moves little; the two players differ mainly in empties a game; the roster column regenerated (barely moves).
 - learner.md · **As a bot.** actuary's ledger plus expected launches; Trust knob; its ladder lead is mostly the oracle flag.
 - learner.md · **Trusting a prediction (deleted).** Trust and Sure; confident calls are rare.
 - learner.md · **The gate.** Not passed. *Open:* whether that is power, and a strike curve that tells the bots apart.
@@ -268,6 +270,7 @@ line gives only the verdict. Ideas that lost are in
 - learning.md · **Five more arms, and three combinations (deleted).** Pressed row, strike size, learned guard, joint strikes, `PRIOR_WEIGHT` 1.
 - learning.md · **The counter-strike (deleted).** An option value from a rival's learned empty rate; failed on fresh seeds; the people-profile question open.
 - learning.md · **The posted games against Learning (2026-11-10).** 30 posted games replayed: Learning is more cautious than Field against the person; `LEARN_REACH` 8 clips the curve above ratio 1.5, so the memory can only act where strikes are rare; the person takes what actuary empties; the riposte is a losing seat's mark, not a person's; one pooled multiplier learns the person faster than 31 bins; undo and rewind left no record until 2026-11-20 (`"rewound"`). **What to try next.**
+- learning.md · **Arms 1 and 2, built and measured (2026-12-14).** `tools/learning_arms.py`, 9,600 paired duels: exposure compounding fails against marshal (removed); the pooled multiplier is level with stock against the roster, flag kept off for the author's call.
 - learning.md · **Arm 4, built and measured (deleted).** A convex income so rich systems count for more: worse at every exponent, rich homes included.
 
 ## convoy.md (built, not shipped)
