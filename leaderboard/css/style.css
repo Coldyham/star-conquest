@@ -1534,6 +1534,8 @@ a.cal-day:hover { outline: 1px solid var(--cyan); }
   margin-top: 1rem;
   padding: 0 1rem 1rem;
   border: 1px solid var(--green);
+  text-align: left;
+  white-space: normal;
 }
 .gauntlet-form #problem { color: var(--gold); }
 .gauntlet-form .label {
