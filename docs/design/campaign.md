@@ -646,6 +646,64 @@ At 5 a day with defence charged, every refusal falls in a contested week (1 on
 one-player weeks refuse nothing. It is the step to take if 4 feels too tight in
 playtests, or if more players spend more of the week trading nodes back.
 
+**The first capped week, 7 Dec** (counted 2026-12-14 through `fold`): 4 a
+day on the 12-node field, 28 moves each, the same two names as the three
+contested weeks before it, which were uncapped. A spend is a claim, a steal or a fortification; a
+"first steal" is the first time a node's first claim was beaten, and its cut is
+the share of the claim's turns it saved:
+
+| Week | Rate | Spends (winner / other) | Steals | Fortifications | Field all taken | First claims stolen (within 6 h) | First steal's cut, median |
+|---|---|---|---|---|---|---|---|
+| 16 Nov | none | 21 / 11 | 18 (56%) | 2 | Wed | 8 of 12 (3) | 13% |
+| 23 Nov | none | 22 / 32 | 32 (59%) | 10 | Tue | 11 of 12 (1) | 11% |
+| 30 Nov | none | 26 / 9 | 16 (46%) | 7 | Wed | 7 of 12 (2) | 17% |
+| 7 Dec | 4 a day | 22 / 13 | 20 (57%) | 3 | Thu | 8 of 12 (6) | 29% |
+
+(On 23 Nov the other name made more spends but lost the week.)
+
+- **The Monday sweep was braked.** The winner made 4 moves on Monday (2
+  claims, 2 steals) and was out by 07:06, against 14 on 30 Nov's Monday; out
+  again on Wednesday afternoon. The last neutral node went on Thursday morning,
+  a day later than the contested weeks before.
+- **Defence got dearer, as meant.** 3 fortifications against 7 to 10, all from
+  moves to spare late in the week, two of them on a node never attacked.
+- **Steals were no larger a share** of the moves.
+- **First claims were rougher.** 6 of the 8 first steals came within 6 hours
+  of the claim, 4 within the hour, and they cut twice as many turns as before.
+  It fits the trade the allowance was meant to make (a quick first post is
+  beatable, and a steal is one move for a swing of two), but the four within
+  the hour were all on 5- to 7-system maps, where a retry takes minutes, so
+  the maps account for part of it.
+- **Two wins were refused, both the winner's, and both told first.** Out of
+  moves, they played on to find a better line, posted it to keep its replay
+  (a signed-in player can watch their own; downloading the log was the
+  private way), and recreated it after midnight at the same score. The
+  signposting was enough, and being out of moves became time to refine. A
+  posted score is public, though, and in the week's best, so a saved line
+  tells the holder a better one exists.
+- **Moves left on Sunday measure idleness, not slack.** The other name ended
+  with 15: their last post was Friday night, and Saturday and Sunday added 8.
+  The winner ended with 6, Sunday's 4 and 2. A banked allowance grows by the
+  rate every day nobody plays, so the pool at the end says who stopped, not
+  whether the rate is loose. What tells is how often a player hits zero
+  mid-week: the winner twice, the other name once (Monday), and none of their
+  wins refused.
+- **The map decided it more than the rate.** Every home had one lane. The
+  other name's home was nearer five field nodes, four of 5 to 7 systems and
+  one of 17 (41 systems); the winner's six came to 134. The small maps were
+  quick for the winner to contest (two of them stolen within half an hour of
+  the claims), while the other name never posted on four of the winner's long
+  maps, which were the margin: 10 to 2, 6 to 2 on the eight contested nodes. A
+  move costs one whatever the map's size, so a long map is defended by its
+  length.
+- **At 3 a day** (refolded, knock-on included) the winner would have made 18
+  moves rather than 22 and the other name 12 rather than 13, with the same
+  result, and only 9 of 12 field nodes would be in reach by Wednesday.
+
+So 4 a day stays: judge the next contested week by how often players run out
+mid-week, not by what is left on Sunday. (The 14 Dec week was dealt at 4
+before this count.)
+
 ### The rule
 
 - **The allowance is banked.** After day *d* of the week (Monday is day 1,
