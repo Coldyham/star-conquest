@@ -1,4 +1,4 @@
-# The leaderboard's whole backend, as six independent jobs:
+# The leaderboard's whole backend, as six jobs:
 #   bot-scores   fill in the "how would each bot have done?" column (tools/bot_replay.py)
 #   verify       check each posted score against the replay uploaded with it
 #   playstyle    read each posted replay for the player page's Playstyle panel
@@ -13,7 +13,8 @@
 # The hourly schedule runs all six. *Run workflow* runs only the ones ticked,
 # with each job's own options below them. The jobs share nothing but the secrets
 # check, so a long bot replay never holds up the cheap three, and one failing
-# never stops the others.
+# never stops the others; only puzzle-par waits, for the daily that makes its
+# puzzle.
 #
 # Setup (once):
 #   Settings -> Secrets and variables -> Actions -> New repository secret
@@ -279,14 +280,16 @@ jobs:
   # Each daily puzzle's par (tools/puzzle_par.py): the par tools' best score on
   # the stored map, proved or the best line found, which the game congratulates
   # a player for matching. Tomorrow's puzzle is made a day ahead, so its par is
-  # normally stored before its day starts; a day that has one is skipped. The
+  # normally stored before its day starts; a day that has one is skipped. It
+  # waits for the daily job, so a puzzle made in this run is searched in this
+  # run; !cancelled() keeps it running when the daily is unticked or fails. The
   # passes, proofs and openings use the runner's four cores; the passes go on K
   # by K (up to 8 launches) until one does not finish, and --deadline keeps one
   # day to about two hours, so two days fit inside the timeout: a search stores
   # its par only when it finishes.
   puzzle-par:
-    needs: check
-    if: needs.check.outputs.ready == 'true' && (github.event_name == 'schedule' || inputs.puzzle_par)
+    needs: [check, daily]
+    if: ${{ !cancelled() && needs.check.outputs.ready == 'true' && (github.event_name == 'schedule' || inputs.puzzle_par) }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     concurrency:

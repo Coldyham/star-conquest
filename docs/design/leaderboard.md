@@ -28,7 +28,9 @@ The same workflow runs the score checks, the Playstyle readings and the weekly
 campaign map as jobs of their own. They share nothing but the secrets check, so
 a long bot replay never holds up the cheap three and one failing never stops
 the others, and *Run workflow* runs any subset of them (2026-10-10; until then
-they were steps of one job).
+they were steps of one job). The one exception is the puzzle's par, which waits
+for the daily job so a puzzle made in a run is searched in that run (2026-12-15:
+in parallel, a sparse schedule left a new puzzle unsearched until the next run).
 Netlify was never a candidate either way — its Functions run JavaScript and Go,
 and there is no Python runtime to put the engine in.
 
