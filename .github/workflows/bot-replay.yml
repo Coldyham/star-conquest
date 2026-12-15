@@ -280,8 +280,10 @@ jobs:
   # the stored map, proved or the best line found, which the game congratulates
   # a player for matching. Tomorrow's puzzle is made a day ahead, so its par is
   # normally stored before its day starts; a day that has one is skipped. The
-  # budgets keep a search to about two and a half hours at worst, well inside
-  # the timeout: a search stores its par only when it finishes.
+  # passes, proofs and openings use the runner's four cores; the passes go on K
+  # by K (up to 8 launches) until one does not finish, and --deadline keeps one
+  # day to about two hours, so two days fit inside the timeout: a search stores
+  # its par only when it finishes.
   puzzle-par:
     needs: check
     if: needs.check.outputs.ready == 'true' && (github.event_name == 'schedule' || inputs.puzzle_par)
@@ -310,4 +312,5 @@ jobs:
             done
             args+=(--days "${days[@]}")
           fi
-          python tools/puzzle_par.py "${args[@]}" -- --workers 4 --k-budget 1800 --proof-budget 300
+          python tools/puzzle_par.py "${args[@]}" -- --workers 4 --k-budget 1800 --proof-budget 300 \
+            --max-k 8 --patience 9 --local-seconds 300 --deadline 7200

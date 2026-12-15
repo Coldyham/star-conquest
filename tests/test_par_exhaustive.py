@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from starconquest import ai, engine, replay
+from starconquest import ai, engine
 from starconquest.model import Order
 from starconquest.settings import Settings, build_state
 from tools import par_exhaustive as pe
@@ -69,7 +69,7 @@ def test_fast_clone_steps_like_clone():
         board = a
 
 
-def test_shared_rival_decide_matches_deciding_per_child():
+def test_rival_orders_handed_to_every_child_step_like_deciding():
     cfg = _setup()
     board = build_state(cfg, cfg.seed)
     me = board.human().id
@@ -77,15 +77,76 @@ def test_shared_rival_decide_matches_deciding_per_child():
     for _ in range(10):
         if board.winner is not None:
             break
-        shared = pe._shared_decide()
+        others = pe.rival_orders(board, me, random.Random())
         for _ in range(4):
             orders = _random_orders(board, me, rng)
-            fresh, cached = ps.clone(board), ps.clone(board)
+            fresh, handed = ps.clone(board), pe.fast_clone(board, random.Random())
             ps.step(fresh, orders)
-            replay.reseed(cached)
-            engine.end_turn(cached, human_orders=orders, decide=shared)
-            assert ps.board_key(fresh) == ps.board_key(cached)
+            engine.end_turn(handed, human_orders=orders, seat_orders=others)
+            assert ps.board_key(fresh) == ps.board_key(handed)
+            assert pe.pack(fresh) == pe.pack(handed)
         board = fresh
+
+
+def test_a_packed_board_unpacks_to_the_same_board_and_steps_alike():
+    cfg = _setup(6, 11)
+    root = build_state(cfg, cfg.seed)
+    board = ps.clone(root)
+    me = board.human().id
+    rng = random.Random(4)
+    for turn in range(14):
+        if board.winner is not None:
+            break
+        board.launches = turn   # what a launch-limited pass carries
+        again = pe.unpack(root, pe.pack(board), random.Random())
+        assert pe.pack(again) == pe.pack(board) and ps.board_key(again) == ps.board_key(board)
+        assert getattr(again, "launches", 0) == turn and again.lanes is root.lanes
+        orders = _random_orders(board, me, rng)
+        ps.step(board, orders)
+        ps.step(again, orders)
+        assert pe.pack(again) == pe.pack(board)
+        assert [vars(f) for f in again.fleets] == [vars(f) for f in board.fleets]
+
+
+def test_launches_needed_never_exceeds_what_a_winning_line_has_left():
+    """Along the 2026-11-04 line (three launches) every board is still winnable with what it has left."""
+    plan_turns = {2: 1, 6: 2}
+    for turns in range(10):
+        board, me = _puzzle_board_after(turns)
+        if board.winner is not None:
+            break
+        spent = sum(n for t, n in plan_turns.items() if t < turns)
+        assert pe.launches_needed(board, me) <= 3 - spent
+    board, me = _puzzle_board_after(0)
+    rival = next(s for s in board.systems.values() if s.owner_id not in (0, me))
+    assert pe.launches_needed(board, me) >= 1
+    board.systems[rival.id].owner_id = 0   # no rival system left: nothing more is needed
+    assert pe.launches_needed(board, me) == 0
+
+
+def test_an_order_set_skipped_before_stepping_could_not_have_won():
+    """`cannot_reach` only skips order sets whose child `launches_needed` would drop anyway."""
+    skipped = 0
+    for seed in (3, 7, 11, 19):
+        cfg = _setup(7, seed)
+        board = build_state(cfg, cfg.seed)
+        me = board.human().id
+        rng = random.Random(seed)
+        for _ in range(12):
+            if board.winner is not None:
+                break
+            need = pe.launch_need(board, me)
+            for _ in range(20):
+                orders = _random_orders(board, me, rng)
+                for left in range(len(orders), len(orders) + 4):
+                    if pe.cannot_reach(need, orders, left):
+                        skipped += 1
+                        child = ps.clone(board)
+                        ps.step(child, orders)
+                        assert child.winner != me
+                        assert pe.launches_needed(child, me) > left - len(orders)
+            ps.step(board, _random_orders(board, me, rng))
+    assert skipped
 
 
 def test_splits_add_two_lane_sends_and_nothing_else():
@@ -134,10 +195,10 @@ def test_ratio_rank_keeps_the_stronger_board_and_floor_rank_the_earlier_one():
     floors = pe.FloorTable()
     stronger = ps.clone(board)
     next(s for s in stronger.systems.values() if s.owner_id == me).ships += 8
-    nxt = {1: (0, board, ()), 2: (0, stronger, ())}
-    assert list(pe.trim(nxt, 1, me, 10, floors, "ratio")) == [2]
+    nxt = {1: (0, pe.pack(board), ()), 2: (0, pe.pack(stronger), ())}
+    assert list(pe.trim(nxt, 1, me, 10, floors, "ratio", board)) == [2]
     assert pe.rank_key(stronger, me, 10, floors, "ratio") < pe.rank_key(board, me, 10, floors, "ratio")
-    assert set(pe.trim(nxt, 5, me, 10, floors, "floor")) == {1, 2}   # under the cap: nothing dropped
+    assert set(pe.trim(nxt, 5, me, 10, floors, "floor", board)) == {1, 2}   # under the cap: nothing dropped
 
 
 def _puzzle_board_after(turns: int):
@@ -188,10 +249,10 @@ def test_a_rule_in_force_sends_in_every_child_and_stays_in_the_key():
     pe.configure(cfg.to_dict(), cfg.seed, me, "coarse", 10**9, False, 0.0, 120, True)
     board.relays = frozenset({(0, 4)})
     sent = (0, 4, board.systems[0].ships)
-    children, wins, _, expanded = pe.expand_chunk(([board], 99, 99, 5))
+    children, wins, _, expanded = pe.expand_chunk(([pe.pack(board)], 99, 99, 5))
     assert expanded and children
     assert all(sent in packed for *_, packed in children) and all(sent in w[3] for w in wins)
-    assert all((0, 4) in child.relays and key[1] == child.relays for key, _, child, _, _ in children)
+    assert all((0, 4) in child[-1] and key[1] == child[-1] for key, _, child, _, _ in children)
 
 
 def test_three_launches_reach_ten_turns_on_the_daily_puzzle(tmp_path):

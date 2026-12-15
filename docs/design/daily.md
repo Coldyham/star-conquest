@@ -674,8 +674,9 @@ row with the secret key (which reads tomorrow's before it starts), runs
 row once that day is solved. It records each stage under
 `results/par/puzzle/<challenge key>/` and resumes from it. The hourly worker's
 `puzzle-par` job runs it for today and tomorrow, skipping a day that has a par,
-with budgets that hold a search to about two and a half hours at worst (four
-processes for the opening search, 30 minutes for each pass). A stored par is only
+with a deadline of two hours a day (four processes for the passes, proofs and
+opening search, 30 minutes at most for each pass, launch-limited passes up to
+K = 8; `par.md`, "Faster passes"). A stored par is only
 ever improved (`puzzle_par.better`): a lower score, the same score proved, or a
 higher `exact_up_to`. A rerun on a slower machine cannot make it worse. *Run
 workflow* with days listed back-fills them, each stored as it finishes and a day

@@ -61,5 +61,5 @@ ships or is dropped, delete its line here (and add it to
 - learner.md · Whether the Playstyle panel should drop or mark turns played after a take-back (it reads them as chosen; they move it little). *Take-back turns, and a second player.*
 - learning.md · The counter-strike's people-profile question: people sit far from the prior on emptying frontiers. *The counter-strike.*
 - daily.md · `puzzle_par.py --refresh` still rewrites a par whose day has started; the author ruled (2026-12-04) that a stored par does not change once live, so it should refuse. *The puzzle's par*.
-- par.md · `par_exhaustive --relays` (a forwarding rule as one launch): built, not settled; every pass past K = 3 outgrew even a 1M frontier, so whether it reaches an exact K further is unmeasured. *Human lines*.
-- par.md · A stronger bound (ships needed through neutrals), a pass that fits K = 5 in memory, successive halving for openings, node budgets instead of time, a time budget for knower rivals. *Next, if it goes further.*
+- par.md · `par_exhaustive --relays` (a forwarding rule as one launch): built, not settled; every pass past K = 3 outgrew even a 1M frontier before the launch bound, so whether it now reaches an exact K further is unmeasured. *Human lines*, *Faster passes*.
+- par.md · A stronger bound (ships needed through neutrals), a bound for the full search (the launch bound needs a launch limit), successive halving for openings, node budgets instead of time, a time budget for knower rivals. *Next, if it goes further.*

@@ -154,3 +154,17 @@ def test_a_first_pass_that_does_not_finish_still_gets_the_opening_and_local_stag
     rows = [json.loads(line) for line in (tmp_path / "out" / "t_k.jsonl").read_text().splitlines()]
     assert [r["stage"] for r in rows] == ["beam", "k", "open", "local", "done"]
     assert not rows[1]["exact"] and rows[-1]["exact_up_to"] == 0
+
+
+def test_a_deadline_starts_no_pass_it_cannot_give_time_to(tmp_path):
+    setup = _setup_file(tmp_path)
+    argv = ["--daily", str(setup), "--width", "6", "--beam-budget", "1", "--start-k", "2", "--max-k", "2",
+            "--levels", "coarse", "--proof-budget", "0", "--k-budget", "60", "--max-turns", "40",
+            "--open-depth", "0", "--local-seconds", "0", "--results-dir", str(tmp_path / "out")]
+    par_best.main([*argv, "--deadline", "1"])
+    ledger = tmp_path / "out" / "t_k.jsonl"
+    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    assert [r["stage"] for r in rows] == ["beam", "done"] and "out of time" in rows[-1]["stopped"]
+    par_best.main(argv)   # a rerun with no deadline goes on from the ledger
+    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    assert [r["stage"] for r in rows] == ["beam", "done", "k", "done"] and rows[2]["exact"]

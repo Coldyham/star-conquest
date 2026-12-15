@@ -49,7 +49,6 @@ file and starts from the best bound it finds, so finished work is not repeated.
 from __future__ import annotations
 
 import argparse
-import copy
 import itertools
 import json
 import math
@@ -65,7 +64,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from starconquest import ai, config, engine, replay
-from starconquest.model import GameState, Order
+from starconquest.model import Fleet, GameState, Order
 from starconquest.settings import Settings, build_state
 from tools import par_search as ps
 
@@ -269,9 +268,36 @@ def rank_key(board: GameState, me: int, horizon: int, floors: FloorTable, mode: 
     return (-(mine / max(theirs, 0.1)), floor, lost)
 
 
-def trim(nxt: dict, keep: int, me: int, horizon: int, floors: FloorTable, mode: str) -> dict:
-    """The ``keep`` best-ranked boards of ``nxt`` (values are ``(lost, board, path)``)."""
-    ranked = sorted(nxt.items(), key=lambda kv: rank_key(kv[1][1], me, horizon, floors, mode))
+def drop_dominated(nxt: dict, relays: bool) -> dict:
+    """``nxt`` (keyed as `expand_chunk` keys a launch-limited layer) without any board that the
+    same board with no more launches spent and no more ships lost makes redundant.
+
+    Every line from the dropped one is open to the kept one, which has at least as many launches
+    left, and ends at the same turn with no more lost, so nothing the pass can find is lost."""
+    groups: dict[tuple, list[tuple[int, int, tuple]]] = {}
+    for key, value in nxt.items():
+        (board, spent), rules = (key[0], key[1]) if relays else (key, None)
+        groups.setdefault((board, rules), []).append((spent, value[0], key))
+    out = dict(nxt)
+    for entries in groups.values():
+        if len(entries) < 2:
+            continue
+        entries.sort()
+        fewest = math.inf
+        for _, lost, key in entries:
+            if lost >= fewest:
+                del out[key]
+            else:
+                fewest = lost
+    return out
+
+
+def trim(nxt: dict, keep: int, me: int, horizon: int, floors: FloorTable, mode: str,
+         root: GameState) -> dict:
+    """The ``keep`` best-ranked boards of ``nxt`` (values are ``(lost, packed board, path)``,
+    boards packed against ``root``)."""
+    scratch = random.Random()
+    ranked = sorted(nxt.items(), key=lambda kv: rank_key(unpack(root, kv[1][1], scratch), me, horizon, floors, mode))
     return dict(ranked[:keep])
 
 
@@ -307,14 +333,111 @@ def fast_clone(state: GameState, rng: random.Random) -> GameState:
     return out
 
 
+def pack(board: GameState) -> tuple:
+    """Everything about ``board`` that changes during a game, as plain tuples: what a frontier
+    holds and what goes between processes (a `GameState` costs about 50 times as much to send).
+    `unpack` against the same root gives the board back, fleets in their order, the launches
+    spent and the rules in force included."""
+    return (board.turn,
+            tuple((s.owner_id, s.ships, s.prod_progress) for _, s in sorted(board.systems.items())),
+            tuple((f.owner_id, f.source_id, f.dest_id, f.ships, f.turns_total, f.turns_remaining, f.lane_slot,
+                   None if f.route is None else tuple(f.route)) for f in board.fleets),
+            tuple((p.alive, p.ships_lost, p.is_human) for _, p in sorted(board.players.items())),
+            getattr(board, "launches", 0), getattr(board, "relays", frozenset()))
+
+
+def unpack(root: GameState, packed: tuple, rng: random.Random) -> GameState:
+    """The board ``packed`` (`pack`) describes, built on ``root`` (the same setup's start), with
+    ``rng`` as its stream (each turn is `replay.reseed`-ed before anything reads it)."""
+    turn, systems, fleets, players, launches, relays = packed
+    out = _dup(root)
+    out.turn, out.winner, out.rng = turn, None, rng
+    out.systems = {}
+    for (sid, s), (owner, ships, progress) in zip(sorted(root.systems.items()), systems, strict=True):
+        c = _dup(s)
+        c.owner_id, c.ships, c.prod_progress = owner, ships, progress
+        out.systems[sid] = c
+    out.fleets = []
+    for owner, src, dst, ships, total, remaining, slot, route in fleets:
+        f = object.__new__(Fleet)
+        f.__dict__.update(owner_id=owner, source_id=src, dest_id=dst, ships=ships, turns_total=total,
+                          turns_remaining=remaining, route=None if route is None else list(route), lane_slot=slot)
+        out.fleets.append(f)
+    out.players = {}
+    for (pid, p), (alive, lost, human) in zip(sorted(root.players.items()), players, strict=True):
+        c = _dup(p)
+        c.alive, c.ships_lost, c.is_human = alive, lost, human
+        c.ai_params = _dup(p.ai_params)
+        out.players[pid] = c
+    if launches:
+        setattr(out, "launches", launches)  # noqa: B010 - GameState has no such field
+    if relays:
+        setattr(out, "relays", relays)  # noqa: B010 - GameState has no such field
+    return out
+
+
+def launch_need(board: GameState, me: int) -> tuple[frozenset, int] | None:
+    """What `launches_needed` counts: the rival systems no fleet of ``me``'s is flying to, and
+    the lane hops to the farthest rival system (10**9 when one cannot be reached). None with
+    more than one rival, or none."""
+    rivals = ps.rivals_of(board, me)
+    if len(rivals) != 1:
+        return None
+    targets = {sid for sid, s in board.systems.items() if s.owner_id in rivals}
+    if not targets:
+        return None
+    flying = {f.dest_id for f in board.fleets if f.owner_id == me}
+    hops = {sid: 0 for sid, s in board.systems.items() if s.owner_id == me} | dict.fromkeys(flying, 0)
+    frontier = list(hops)
+    far = 0
+    left = len(targets - hops.keys())
+    while frontier and left:
+        nxt = []
+        for sid in frontier:
+            for nbr in board.systems[sid].neighbors:
+                if nbr not in hops:
+                    hops[nbr] = hops[sid] + 1
+                    nxt.append(nbr)
+                    if nbr in targets:
+                        far, left = hops[nbr], left - 1
+        frontier = nxt
+    return frozenset(targets - flying), (far if not left else 10**9)
+
+
+def launches_needed(board: GameState, me: int) -> int:
+    """The fewest launch orders that could still win ``board`` for ``me``, when ``me`` has one
+    rival: each rival system must have a fleet of ``me``'s land on it (nothing else can take it
+    from the rival), and every launch lands one fleet one lane on. So at least one launch for
+    each rival system no fleet of ``me``'s is already flying to, and at least the lane hops from
+    ``me``'s systems (and fleets' destinations) to the farthest rival system. 0 with more rivals,
+    since a rival can then take another's systems. A forwarding rule (``--relays``) changes
+    nothing here: it only fires between two systems ``me`` holds, so it never reaches one."""
+    need = launch_need(board, me)
+    return 0 if need is None else max(len(need[0]), need[1])
+
+
+def cannot_reach(need: tuple[frozenset, int] | None, orders: list[Order], left: int) -> bool:
+    """True when ``orders`` (from the board ``need`` was read on, `launch_need`) leave fewer launches
+    than the board after them could need, so stepping them is wasted. The turn can lower the
+    uncovered count only by the orders that fly to an uncovered rival system, and the hops by at
+    most one (each new fleet lands one lane from where ``me`` already was); nothing else in it
+    lowers either."""
+    if need is None or not orders:
+        return False
+    uncovered, far = need
+    hit = len(uncovered & {o.dest_id for o in orders})
+    return max(len(uncovered) - hit, far - 1) > left - len(orders)
+
+
 def configure(cfg_dict: dict, seed: int, me: int, levels: str, max_branch: int, splits: bool,
               ratio: float, max_turns: int, relays: bool = False) -> None:
     """Set a process up to expand boards: the rules' globals come from
-    ``build_state``, as they do for the game itself."""
-    build_state(Settings.from_dict(cfg_dict), seed)
+    ``build_state``, as they do for the game itself, and its board is the root every
+    packed board is built on (`unpack`)."""
+    root = build_state(Settings.from_dict(cfg_dict), seed)
     _W.clear()
     _W.update(me=me, levels=levels, max_branch=max_branch, splits=splits, ratio=ratio,
-              max_turns=max_turns, floors=FloorTable(), relays=relays)
+              max_turns=max_turns, floors=FloorTable(), relays=relays, root=root)
 
 
 def init_worker(*params) -> None:
@@ -323,27 +446,32 @@ def init_worker(*params) -> None:
     configure(*params)
 
 
-def _shared_decide():
-    """A ``decide`` that asks each seat once and hands every child of the board
-    the same orders. Valid because every order set of one board resolves against
-    the same unchanged start of turn, and a seat's decision cannot see them."""
-    cache: dict[int, list[Order]] = {}
-
-    def decide(state: GameState, pid: int) -> list[Order]:
-        if pid not in cache:
-            cache[pid] = ai.decide(state, pid)
-        return [copy.copy(o) for o in cache[pid]]
-    return decide
+def rival_orders(board: GameState, me: int, rng: random.Random) -> dict[int, list[Order]]:
+    """What every other seat orders on ``board`` this turn, decided once for all its children
+    exactly as `engine.end_turn` would ask them (`engine.decide_seat`, on the turn's
+    `replay.reseed`-ed stream). Every order set of one board resolves against the same unchanged
+    start of turn, and a seat's decision cannot see them, so each child is handed these as
+    ``seat_orders`` and no seat decides again."""
+    probe = fast_clone(board, rng)
+    replay.reseed(probe)
+    out: dict[int, list[Order]] = {}
+    for pid in sorted(probe.players):
+        player = probe.players[pid]
+        if pid == me or player.is_neutral or player.is_human or not player.alive:
+            continue
+        out[pid] = engine.decide_seat(probe, pid, ai.decide)
+    return out
 
 
 def expand_chunk(task):
-    """Expand ``boards`` by every order set. Returns the surviving children as
-    ``(key, lost, board, parent position, orders)`` (equal boards already merged;
+    """Expand ``boards`` (packed, `pack`) by every order set. Returns the surviving children as
+    ``(key, lost, packed board, parent position, orders)`` (equal boards already merged;
     with a launch limit, equal boards that spent the same number of launches),
     the wins that beat the incumbent, whether every board was fully enumerated,
-    and how many order sets were stepped."""
+    and how many order sets were stepped. With a launch limit, a child whose launches left
+    cannot reach every rival system (`launches_needed`) is dropped."""
     boards, inc_turn, inc_lost, max_launches = task
-    me, levels = _W["me"], _W["levels"]
+    me, levels, root = _W["me"], _W["levels"], _W["root"]
     floors: FloorTable = _W["floors"]
     horizon = int(min(inc_turn, _W["max_turns"]))
     kept: dict[tuple, tuple] = {}
@@ -351,20 +479,23 @@ def expand_chunk(task):
     expanded = 0
     exact = True
     scratch = random.Random()
-    for pos, node_board in enumerate(boards):
+    for pos, packed_board in enumerate(boards):
+        node_board = unpack(root, packed_board, scratch)
         used = getattr(node_board, "launches", 0)
         budget = None if max_launches is None else max_launches - used
         active: frozenset = getattr(node_board, "relays", frozenset())
         sets, ok = order_sets(node_board, me, levels, _W["max_branch"], _W["splits"], budget,
                               relays=active, rules=_W["relays"])
         exact &= ok
-        decide = _shared_decide()
+        others = rival_orders(node_board, me, scratch)
         fired = relay_sends(node_board, me, active)
+        need = launch_need(node_board, me) if budget is not None else None
         for orders in sets:
+            if cannot_reach(need, orders, budget):
+                continue
             board = fast_clone(node_board, scratch)
-            replay.reseed(board)
             sent = [Order(me, o.source_id, o.dest_id, o.ships) for o in orders] + fired
-            engine.end_turn(board, human_orders=sent, decide=decide)
+            engine.end_turn(board, human_orders=sent, seat_orders=others)
             expanded += 1
             lost = board.players[me].ships_lost
             packed = tuple((o.source_id, o.dest_id, o.ships) for o in sent)
@@ -376,6 +507,8 @@ def expand_chunk(task):
                 continue
             bound = floors.floor(board, me, horizon)
             if bound == math.inf or bound > inc_turn or (bound == inc_turn and lost >= inc_lost):
+                continue
+            if max_launches is not None and launches_needed(board, me) > max_launches - used - len(orders):
                 continue
             if _W["ratio"] and hopeless(board, me, horizon, _W["ratio"]):
                 exact = False
@@ -392,7 +525,7 @@ def expand_chunk(task):
             old = kept.get(key)
             if old is None or lost < old[0]:
                 kept[key] = (lost, board, pos, packed)
-    children = [(key, lost, board, pos, packed) for key, (lost, board, pos, packed) in kept.items()]
+    children = [(key, lost, pack(board), pos, packed) for key, (lost, board, pos, packed) in kept.items()]
     return children, wins, exact, expanded
 
 
@@ -488,14 +621,6 @@ def load_checkpoint(path: Path, signature: dict) -> dict | None:
     return state if same and retired_at_default else None
 
 
-def waves(pool, tasks: list, workers: int):
-    """``pool.map`` over ``tasks`` a few chunks per worker at a time, in order, so
-    finished chunks are merged (and freed) instead of piling up in the queue."""
-    step = max(1, workers * 2)
-    for i in range(0, len(tasks), step):
-        yield from pool.map(expand_chunk, tasks[i:i + step])
-
-
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     src = ap.add_mutually_exclusive_group(required=True)
@@ -524,6 +649,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--turn-only", action="store_true",
                     help="look only for a win on an earlier turn than the incumbent, whatever it loses: "
                          "cheaper, and exact for the turn (ships lost at that turn are not minimised)")
+    ap.add_argument("--no-dominance", dest="dominance", action="store_false",
+                    help="with --max-launches: keep a board even when the same board was reached with no "
+                         "more launches spent and no more ships lost (for measuring; the drop is exact)")
     ap.add_argument("--from-launches", type=int, default=1,
                     help="with --max-launches: start at this K, not 1 (a pass for K covers every plan of "
                          "at most K, so the lower passes only warm the bound up)")
@@ -602,12 +730,12 @@ def main(argv: list[str] | None = None) -> int:
     def run_layers(limit: int | None, resume: dict | None = None) -> bool:
         """One pass over every board; True when it ran out of boards (not of time)."""
         nonlocal exact, last_save
-        layer: list[tuple[GameState, tuple]] = [(ps.clone(root), ())]   # (board, path)
+        layer: list[tuple[tuple, tuple]] = [(pack(root), ())]   # (packed board, path)
         depth = 0
         if resume:
             layer, depth = resume["layer"], resume["depth"]
-            for board, _ in layer:
-                board.lanes = root.lanes
+            # a checkpoint from before boards were packed holds the boards themselves
+            layer = [(pack(b) if isinstance(b, GameState) else b, p) for b, p in layer]
         while layer and time.perf_counter() - started < args.budget:
             depth += 1
             n_chunks = max(1, min(len(layer), args.workers * 4))
@@ -616,8 +744,8 @@ def main(argv: list[str] | None = None) -> int:
             # turn-only: a lost of 0 to beat drops every board that could at best tie the turn
             lost_to_beat = 0 if args.turn_only else incumbent["lost"]
             tasks = [([b for b, _ in chunk], incumbent["turn"], lost_to_beat, limit) for chunk in chunks]
-            results = waves(pool, tasks, args.workers) if pool else map(expand_chunk, tasks)
-            nxt: dict[tuple, tuple[int, GameState, tuple]] = {}
+            results = pool.imap(expand_chunk, tasks) if pool else map(expand_chunk, tasks)
+            nxt: dict[tuple, tuple[int, tuple, tuple]] = {}
             expanded = 0
             best_win: tuple | None = None
             for chunk, (children, wins, ok, n) in zip(chunks, results, strict=True):
@@ -629,14 +757,15 @@ def main(argv: list[str] | None = None) -> int:
                     if best_win is None or (turn, lost) < best_win[:2]:
                         best_win = (turn, lost, (chunk[pos][1], packed))
                 for key, lost, board, pos, packed in children:
-                    board.lanes = root.lanes   # one shared copy, as `ps.clone` leaves it
                     old = nxt.get(key)
                     if old is None or lost < old[0]:
                         nxt[key] = (lost, board, (chunk[pos][1], packed))
+                if len(nxt) > 2 * args.max_frontier and limit is not None and args.dominance:
+                    nxt = drop_dominated(nxt, args.relays)
                 if len(nxt) > 2 * args.max_frontier:   # never hold a whole oversized layer
                     exact = False
                     nxt = trim(nxt, args.max_frontier, me, int(min(incumbent["turn"], args.max_turns)),
-                               floors, args.rank)
+                               floors, args.rank, root)
             if best_win and (best_win[0], best_win[1]) < (incumbent["turn"], incumbent["lost"]):
                 incumbent.update(turn=best_win[0], lost=best_win[1])
                 record({"event": "best", "turn": best_win[0], "lost": best_win[1],
@@ -646,9 +775,11 @@ def main(argv: list[str] | None = None) -> int:
                 log.save()
                 print(f"  best -> turn {best_win[0]}, lost {best_win[1]}", flush=True)
             horizon = int(min(incumbent["turn"], args.max_turns))
+            if limit is not None and args.dominance:
+                nxt = drop_dominated(nxt, args.relays)
             if len(nxt) > args.max_frontier:
                 exact = False
-                nxt = trim(nxt, args.max_frontier, me, horizon, floors, args.rank)
+                nxt = trim(nxt, args.max_frontier, me, horizon, floors, args.rank, root)
             layer = [(b, p) for _, b, p in nxt.values()]
             record({"event": "layer", "depth": depth, "expanded": expanded, "frontier": len(layer),
                     "best": [incumbent["turn"], incumbent["lost"]], "exact": exact, "launches": limit})
