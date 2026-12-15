@@ -67,12 +67,12 @@ def test_the_map_scales_with_last_weeks_players():
 
 
 def test_the_week_carries_its_allowance_of_moves_scaled_to_the_field():
-    assert campaign.moves_per_day(12) == 4
-    assert campaign.moves_per_day(21) == 7
-    assert campaign.moves_per_day(22) == 8
+    assert campaign.moves_per_day(12) == 3
+    assert campaign.moves_per_day(20) == 5
+    assert campaign.moves_per_day(21) == 6
     graph = _graph(active=5)
     assert graph["version"] == 2
-    assert graph["allowance"] == {"per_day": 7}
+    assert graph["allowance"] == {"per_day": 6}
 
 
 def test_the_graph_is_connected_and_every_home_hangs_off_one_edge_node():

@@ -55,7 +55,7 @@ GRAPH_VERSION = 2              # 2: the week carries its allowance of moves
 HOMES_MIN, HOMES_MAX = 4, 12  # homes: last week's players + HOMES_SPARE, within these
 HOMES_SPARE = 2
 FIELD_PER_HOME = 3            # field nodes per home: 12 to 36
-FIELD_PER_MOVE = 3            # a day adds a move per this many field nodes, rounded up
+FIELD_PER_MOVE = 4            # a day adds a move per this many field nodes, rounded up
 MYSTERY_MIN, MYSTERY_MAX = 1, 2
 SYMMETRIC_SHARE = 0.2         # a config whose symmetric plays are under this share
 SYMMETRIC_CHANCE = 0.25       # ...of its random ones may appear symmetric instead
@@ -106,7 +106,7 @@ def field_count(active: int) -> int:
 
 def moves_per_day(n_field: int) -> int:
     """How many moves each day of the week adds to a player's allowance: the
-    whole field is in reach by Wednesday, the rest of the week left for
+    whole field is in reach by Thursday, the rest of the week left for
     retakes and defence."""
     return math.ceil(n_field / FIELD_PER_MOVE)
 
