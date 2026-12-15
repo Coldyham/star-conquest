@@ -259,7 +259,8 @@ Like a star's name, it is flavour: a node is keyed by its `id` everywhere, and
   short `FAMOUS` list of household names small enough to pass the size cut
   (Kepler is 29.5 km in the Gazetteer; Galilaei, Euclides, Freud, Euler…).
   That leaves 389, against a week's 50 or so nodes. Only the worker reads
-  `craters.py`; it is not in the game's zip.
+  `craters.py`; it is not in the game's zip. The author judged the mix of
+  unfamiliar names right as it is (2026-12-15): `MAX_KM` and `FAMOUS` stay.
 - **The origin line** is the Gazetteer's with the surname put back
   (`gen_craternames._origin`): "Johann Heinrich; German astronomer" reads
   "Johann Heinrich Mädler, German astronomer", and a Latinised name's
@@ -327,9 +328,12 @@ time. Both are worked out from the same `fold`, never stored:
 - *Not built:* a 3D map with height for score. Height on a projected map
   can't be read against a baseline, nodes hide one another, and the score that
   holds a node is already in its panel. Time is what the week was missing.
-- *Known weakness:* `playerHue` hashes a name to a hue, so two players can
-  get nearly the same colour, on the map and the chart alike. The chart's
-  names and the standings' swatches make up for it; the map does not yet.
+- *Known weakness, kept:* `playerHue` hashes a name to a hue, so two players
+  can get nearly the same colour, on the map and the chart alike. The chart's
+  names and the standings' swatches make up for it. **Kept (2026-12-15):** a
+  hue hashed from the name means a player always has the same colour, week
+  after week, which is worth more than keeping one week's players apart (and
+  any change would recolour every past week).
 
 ## The grace period
 
@@ -556,8 +560,8 @@ every week. The live week at the change gained passage (a dot) but no move.
   (`campaign.graph` takes `passage` as it takes `own`), with the dots
   (`/api/campaign`'s `around` sends `passage` per node; `Near.dots`), so a
   tie never reads as a wasted win.
-- Two near-identical hues are still possible (`playerHue`; `open.md`), as
-  they are for holders.
+- Two near-identical hues are still possible (`playerHue`, kept: "The
+  week's replay"), as they are for holders.
 
 ### What stays as it was
 
@@ -700,18 +704,22 @@ the share of the claim's turns it saved:
   moves rather than 22 and the other name 12 rather than 13, with the same
   result, and only 9 of 12 field nodes would be in reach by Wednesday.
 
-So 4 a day stays: judge the next contested week by how often players run out
-mid-week, not by what is left on Sunday. (The 14 Dec week was dealt at 4
-before this count.)
+So 4 a day stayed for the 14 Dec week (dealt before this count): judge a
+contested week by how often players run out mid-week, not by what is left on
+Sunday. **The 21 Dec week is dealt at 3 a day** (`FIELD_PER_MOVE` 4, set
+2026-12-15) so both rates have been played before one is picked; the author is
+between 3 and 4 and wants more playtesting.
 
 ### The rule
 
 - **The allowance is banked.** After day *d* of the week (Monday is day 1,
   UTC), a player has `rate × d` moves less those already made. A latecomer
   joining on Thursday has Monday's to Thursday's waiting.
-- **The rate scales with the field**: `ceil(field / 3)` a day, field nodes
-  only, so 4 on a 12-node field and 14 on a 40-node one. The whole board is in
-  reach by Wednesday, leaving the rest of the week for retakes and defence.
+- **The rate scales with the field**: `ceil(field / 4)` a day
+  (`FIELD_PER_MOVE`), field nodes only, so 3 on a 12-node field and 9 on a
+  36-node one. The whole board is in reach by Thursday, leaving the rest of the
+  week for retakes and defence. It was `ceil(field / 3)` (4 on 12) for the
+  weeks of 7 and 14 Dec; the week of 21 Dec is the first at 3, to try both.
 - **Posting a better score on a field node spends one** (any win, on an empty
   one), whoever held it before. **Nothing else does**: not a home claim (it is how you join), a
   loss, a win that doesn't beat the best, or a tie.
@@ -779,10 +787,10 @@ page, the map page and the game word it once:
 
 ### Left to decide
 
-- **The rate.** `ceil(field / 3)` is measured on ten weeks of 12 nodes, four
-  of them contested by two names; the counts are first-order, and players
-  will play differently once moves cost something. Playtest a contested week
-  before tuning.
+- **The rate: 3 or 4 a day on 12 nodes.** Two weeks at 4 (7 and 14 Dec),
+  then 21 Dec at 3. Compare how often each player runs out mid-week, then set
+  `FIELD_PER_MOVE` (4 for 3 a day, 3 for 4 a day); 5 a day is the step up if
+  4 feels tight.
 - **A solo player polishing their own times** burns moves for no strategic
   reason. Accepted as a choice they are told about at Start; revisit if it
   shows up as complaints.

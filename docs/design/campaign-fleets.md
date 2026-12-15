@@ -10,8 +10,9 @@ where the campaign as built is described.
 A proposal for giving the campaign meta-map real-time lanes and fleets, written
 up so it can be argued over and playtested before any of it is built. Nothing
 here is in the code. The rules in force are in "Crowns, the weekly campaign and
-embargoes" in `campaign.md`. Noted for another look if claimed names are taken
-up widely: "Revisit if claimed names take hold", below.
+embargoes" in `campaign.md`. Once noted for another look if claimed names were
+taken up widely; closed 2026-12-15 ("Revisit if claimed names take hold",
+below).
 
 Since this was written, "The grace period" in `campaign.md` has dealt more
 cheaply with the stolen neighbour. A cooldown for the Monday sweep was tried
@@ -145,6 +146,12 @@ its winner. Set aside, for three reasons:
 The best-score rule settles a collision with what already exists.
 
 ## Revisit if claimed names take hold
+
+**Closed 2026-12-15: not coming back.** The daily allowance of moves
+(`campaign.md`, "A daily allowance of moves (built)") brakes the Monday sweep,
+fleets' last case, with a count rather than a clock: no wait timers, no arrival
+windows, no notifications. The third point below is the reason it was the
+better answer. The note as it stood:
 
 **Noted 2026-11-03, not reopened.** The credential that weighed against fleets
 now exists, so the cost has narrowed to the stored table and the design work.

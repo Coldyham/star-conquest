@@ -7,22 +7,15 @@ ships or is dropped, delete its line here (and add it to
 [`decided-against.md`](decided-against.md) if it lost).
 
 ## Decisions left to the author
-- campaign.md · Whether the crater list's `MAX_KM` (30 km, 389 names) and `FAMOUS` cut leave the right mix of unfamiliar names. *Node names: lunar craters.*
-- campaign.md · Whether to swap `playerHue`'s hashed hues for something that keeps one week's players apart (two names can land on near-identical colours on the campaign map); any change recolours every past week. *The week's replay.*
-- leaderboard.md · A hard cutover that marks unkeyed logs posted well after the keyed-dice deploy as unverified; needs the real deploy date plus a grace period for stale service workers. *Checked scores.*
 - bot-api.md · Who builds a compiled bot, and whether any bot may be slow (the baseline roster is `ladder.md`'s). *Open questions.*
-- campaign-fleets.md · Whether to bring back campaign fleets once claimed names are taken up widely: opt-in identity, whether arrival needs a notification, and whether wait timers make it a chore. *Revisit if claimed names take hold.*
 - campaign.md · Whether the week's symmetric share stays within the aim of 20% to 50% (47% expected after layouts became one family, at the top): recount a few weeks; if it passes half, lower `SYMMETRIC_CHANCE`, or stop counting the campaign's own deals toward a family's plays (42% measured). *A config's layouts are one family.*
-- campaign.md · The daily allowance of moves (built): its rate (`ceil(field / 3)`, defence charged, measured first-order on ten 12-node weeks; one capped contested week (7 Dec) read, 4 kept; 5 a day is the next step, refusing 21 to 4 a day's 35), whether a home claim should start the bank, and whether a retake outside the grace should cost less. *A daily allowance of moves (built)*, "Left to decide".
+- campaign.md · The daily allowance's rate: 3 or 4 a day on a 12-node field (`FIELD_PER_MOVE`). The 7 and 14 Dec weeks were 4; 21 Dec is dealt at 3 to try both; pick after more playtesting, judged by how often players run out mid-week (5 is the step up). Also whether a home claim should start the bank, and whether a retake outside the grace should cost less. *A daily allowance of moves (built)*, "Left to decide".
 - campaign.md · Friends' campaigns (a stored group, the id on the home claim's score, one home per week across all campaigns): whether and when to build them; what the in-game status says about which campaign a player is in. *Parallel campaigns, friends' campaigns and the week's best.*
-- settings / menu · Whether the setup menu exposes the fragile config (production-weights dict, world-size ratios) and cosmetics ("Pass 3"); a deliberate pause, not an oversight.
 
 ## Proposed, not built
 - html-frontend.md · Startup on a real phone over a real network, which the spike and the cutover could not measure; retiring `tools/parity_next.py`/`parity_sheet.py` once the pygame baseline is no longer needed; aborting a long bot turn (terminate the worker, rebuild from the log); actuary's wall-clock look budget making its strength depend on the device. *The cutover (phase 8)*, *The Pyodide spike (phase 0)*.
-- leaderboard.md · Watch links on an owner's own scores while their map is embargoed: `replay.mjs` asking Auth who calls, as `pbp.mjs` does, and serving that owner's logs past `public_replays`. *Claimed names.*
 - training.md · Drill stages and a tutorial stage each for rusherplus, evolved and knower; choosing the hint's advisor. *Proposed, not built.*
-- gauntlet.md · The roguelite run beyond the run built in *Runs* (forks, lane gates and lives built 2026-11-12): boons, parked (`graphical-gauntlet-maker.md`), and a seeded run graph with stages dealt like the campaign's. *The gauntlet: proposed, not built.*
-- shell.md · The phone's setup menu at device resolution, if the panel's height can be had without a pixel scan; the idle side panel's how-to cut off on a landscape phone; the same send-finishes-its-source rule on desktop. *Phones: the compact layout.*
+- gauntlet.md · Boons in a run, parked (`graphical-gauntlet-maker.md`); if lives prove enough they move to `decided-against.md`. The seeded run graph is built, as generated gauntlets with shapes (`gauntlet-gen.md`). *The gauntlet: proposed, not built.*
 - gauntlet-gen.md · The generated-gauntlet web build is untimed on a phone, and a shaped (cross-stitch) link most of all: time one before relying on the form's Shape there. *In the game*, *Shapes*.
 - bots.md · duelist (the simultaneous move as a matrix game), riposte (the counter-punch). *New bot families (proposed 2026-10-05).*
 - leaderboard.md · A full board snapshot per turn: set aside, not ruled out. *Checked scores.*

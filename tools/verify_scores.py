@@ -67,9 +67,12 @@ a ``mismatch``. A turn from before keying drew its dice after its bots and canno
 be re-rolled, so it passes unchecked, and the verdict's detail counts how many
 fighting turns did. Those can only come first: a game that was under way when
 keying arrived is keyed from then on, so an unkeyed turn after a keyed one is a
-``mismatch`` too. What this cannot check is a log with every flag stripped; that
-is told apart only by when it was played. Nor does anything check the bots'
-orders, which the board leaves free to move.
+``mismatch`` too. A log with every flag stripped reads as an old game, so it is
+told apart by when it was posted: a score posted from ``KEYED_DICE_CUTOVER`` on
+(keyed dice went live on 2026-10-08) whose log fought any unkeyed turn is a
+``mismatch``. A stored ``verified`` is never taken back, so this judges only
+scores checked after it. Nor does anything check the bots' orders, which the
+board leaves free to move.
 
 ``missing`` is a fact, not an absence: a score posted before the game uploaded
 logs, or by someone whose upload was blocked, is unverified rather than suspect,
@@ -103,6 +106,9 @@ from tools.bot_replay import (
 )
 
 VERDICTS = ("verified", "mismatch", "unreadable", "missing")
+
+# A score posted from this moment on must have keyed every fighting turn.
+KEYED_DICE_CUTOVER = dt.datetime(2026, 11, 1, tzinfo=dt.UTC)
 
 
 @dataclass
@@ -359,6 +365,9 @@ def _outcome(score: dict, log: replay.GameLog, state, audit: _DiceAudit) -> Chec
     drift = _lineup_drift(log, human.id)
     if drift:
         return Check(sid, "verified", f"dealt a different lineup: {drift}", outdated=True)
+    if audit.unchecked and score.get("submitted_at") and _when(score) >= KEYED_DICE_CUTOVER:
+        return Check(sid, "mismatch", f"dice unkeyed on {audit.unchecked} fighting turn(s) "
+                                      f"in a score posted after {KEYED_DICE_CUTOVER:%Y-%m-%d}")
     if audit.unchecked:
         return Check(sid, "verified", f"dice unchecked on {audit.unchecked} fighting "
                                       "turn(s) played before keyed dice")

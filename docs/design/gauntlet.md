@@ -566,6 +566,15 @@ starts, the maker's own being the default and the recommendation.
 
 ## The gauntlet: proposed, not built
 
+**Built in another form** by generated gauntlets with shapes
+([`gauntlet-gen.md`](gauntlet-gen.md), "Dealing", "Shapes (built
+2026-11-12)" and "Bonus stages (built 2026-12-14)"): a seeded, branching run
+whose stages `dealer.deal` draws from a spec, opponents rising with depth
+through `LADDER_ORDER`, played as a run with lives. The graph is columns
+rather than the campaign's `_layout`. Only boons remain unbuilt (parked in
+[`graphical-gauntlet-maker.md`](../graphical-gauntlet-maker.md)). What was
+proposed:
+
 A seeded single-player run on a graph, FTL / Slay-the-Spire style: you choose
 your path through branching stages toward an end node.
 
