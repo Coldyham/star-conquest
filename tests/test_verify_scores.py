@@ -12,6 +12,7 @@ keeps the decision logic testable at all.
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any, cast
 
 import pytest
@@ -234,6 +235,25 @@ def test_a_log_from_before_keyed_dice_verifies_with_its_dice_unchecked(posted):
         check = verify_scores.verify(score, log.encoded(), setup)
     assert check.verdict == "verified"
     assert check.detail == f"dice unchecked on {fought} fighting turn(s) played before keyed dice"
+
+
+def test_an_unkeyed_log_posted_after_the_cutover_is_a_mismatch(posted):
+    """A log with every flag stripped reads as an old game; only when it was
+    posted tells it apart."""
+    score, blob, setup = posted
+    log = _rewritten(blob, lambda entry, _: entry.pop("keyed"))
+    fought = sum(1 for e in log.turns if e["dice"])
+    cutover = verify_scores.KEYED_DICE_CUTOVER
+    with _preserve_config():
+        before = verify_scores.verify(
+            {**score, "submitted_at": (cutover - dt.timedelta(seconds=1)).isoformat()},
+            log.encoded(), setup)
+        after = verify_scores.verify(
+            {**score, "submitted_at": cutover.isoformat()}, log.encoded(), setup)
+    assert before.verdict == "verified"
+    assert after.verdict == "mismatch"
+    assert after.detail == (f"dice unkeyed on {fought} fighting turn(s) "
+                            f"in a score posted after {cutover:%Y-%m-%d}")
 
 
 def test_an_unkeyed_turn_after_a_keyed_one_is_a_mismatch(posted):

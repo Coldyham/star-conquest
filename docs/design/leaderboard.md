@@ -368,18 +368,19 @@ via `verify_scores._DiceAudit`) and calls a log whose dice differ a `mismatch`.
 A real lucky line is caught at its first hand-picked roll. Turns from before
 keying carry no marker and pass unchecked; the verdict's detail counts the
 fighting turns that did. An unkeyed turn after a keyed one is a `mismatch`,
-since a game is keyed from the moment keying arrived. Two gaps remain. A forged
-log with every marker stripped reads as an old game, and only when it was
-played could tell it apart. And the bot half stays open by design.
+since a game is keyed from the moment keying arrived. The bot half stays open
+by design.
 
-*Open: a cutover for unkeyed logs.* Once keyed dice have been live long enough,
-a score submitted well after the deploy whose log is unkeyed could be treated as
-unverified. `submitted_at` is server-stamped, so the date can be trusted. No
-cutover is set yet, deliberately: the change may sit unpublished for a while,
-and the service worker serves the cached build first (stale-while-revalidate),
-so an honest player can run the old code for a session or two after a deploy.
-Any cutover needs the real deploy date plus a grace period. What was
-measured is in `docs/design/par.md`, "A gap this exposes in `verify_scores`".
+**The cutover for unkeyed logs (set 2026-12-15).** A forged log with every
+marker stripped reads as an old game, and only when it was posted tells it
+apart. Keyed dice went live on 2026-10-08; a score posted from
+`verify_scores.KEYED_DICE_CUTOVER` (2026-11-01 00:00 UTC) on whose log fought
+any unkeyed turn is a `mismatch`. `submitted_at` is server-stamped, so the date
+can be trusted. The three weeks' grace covered a cached build and a game begun
+before keying and finished after. A stored `verified` is never taken back
+(`settle`), so the cutover judges only scores checked after it was set. What
+was measured is in `docs/design/par.md`, "A gap this exposes in
+`verify_scores`".
 
 ### Watching one back
 
@@ -930,13 +931,17 @@ the same sentence as a backstop.
   embargo. `game.mjs`'s `ownScores` lists them under the leader line, by the
   name `my_name` returns. The remembered name never counts: anyone can type
   one, and the point was that posting under someone's name shows you nothing.
-- Unplaced, because the page still never reads the rest of the field, and with
-  no Watch, because `public_replays` holds back the owner's replays too.
+- Unplaced, because the page still never reads the rest of the field.
 - It is a page-level cut, like the rest of `renderEmbargoed`. `scores` is
   publicly readable, so this gives the owner a view and hides nothing new
   ([`campaign.md`](campaign.md), "Crowns, the weekly campaign and embargoes").
-- Watching their own replays would need `replay.mjs` to ask Auth who is calling,
-  as `pbp.mjs` does below. Not built (`open.md`).
+- **Watch on them (built 2026-11-27).** `public_replays` holds back an
+  embargoed map's replays, the owner's too, so `match_replays` holds one replay
+  per match (granted to nobody), `public_replays` is it less what is embargoed,
+  and `sc_my_replays`/`sc_my_replay` answer the owner of a claimed name alone.
+  `/api/replay` falls back to `sc_my_replay` under the caller's token (private,
+  `no-store`), and the game signs its replay fetch. Watch shows on the map
+  page's own scores, the daily's own result and the player's own card.
 
 **Play-by-post asks Auth, not a JWT library.**
 - `pbp.mjs` verifies a bearer by calling `/auth/v1/user`, so it holds no

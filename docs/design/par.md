@@ -855,6 +855,8 @@ a shared match's live turn, and `tools/verify_scores.py` does it for every keyed
 turn behind a posted score (`_DiceAudit`, a `mismatch` on the first that
 differs). On a 12-node 3-player map, seed 5, a lucky line (20 fighting turns)
 was caught at turn 7, and an honest line passed all 87 of its turns. The second
-limit holds for a log with every `keyed` marker stripped, which reads as one
-from before the change. The bot-orders half stays open by design. Also recorded
+limit held for a log with every `keyed` marker stripped, which reads as one
+from before the change, until a cutover on when it was posted closed it
+(2026-12-15: posted from 2026-11-01 on, an unkeyed fighting turn is a
+`mismatch`). The bot-orders half stays open by design. Also recorded
 in `docs/design/leaderboard.md`, "Checked scores".
