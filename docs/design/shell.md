@@ -136,7 +136,10 @@ is what switches it:
   a scaled font, with the desktop path untouched) and backed out: it was
   sharp, but the scrolling panel's measured height (`get_bounding_rect` over
   a layer 2.6 times the size) took a frame to ~25 ms natively, slower again
-  in the browser. Measuring that height without the scan would be the way back.
+  in the browser. Measuring that height without the scan would have been the
+  way back; the HTML cutover made it moot, as the page's menu is laid out by
+  CSS at the device's own resolution (`html-frontend.md`, "The cutover (phase
+  8)").
 
 Rules that came with it, from play on a phone:
 
