@@ -3,7 +3,7 @@
 
 The campaign (``leaderboard/campaign.html``) is a weekly map of challenges. Every
 node is an unplayed seed on a config people already play, so it is known to be
-playable. A ring of *home* systems, one lane each from an edge node, is how a
+playable. A ring of *home* systems, two lanes each into the field, is how a
 player gets on: win a home's challenge and it is yours for the week, never to be
 stolen. From there you take a field node by winning it while holding a
 neighbour, and someone else's node only by beating their score on it.
@@ -35,14 +35,17 @@ import datetime as dt
 import json
 import math
 import random
+import statistics
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from starconquest import ai, config, mapgen
+from starconquest.geometry import point_segment_dist, segments_intersect
 from starconquest.model import AiParams
 from starconquest.settings import (
     ADV_ECON, ADV_FOG, ADV_MAP, ADV_TRAVEL, RANDOM_STRATEGY, Settings, apply_globals,
@@ -51,7 +54,7 @@ from starconquest.settings import (
 from tools.bot_replay import MISSING_CREDENTIALS, ApiError, Supabase, credentials
 from tools.craters import CRATERS
 
-GRAPH_VERSION = 2              # 2: the week carries its allowance of moves
+GRAPH_VERSION = 3              # 2: the week carries its allowance of moves; 3: homes have two lanes
 HOMES_MIN, HOMES_MAX = 4, 12  # homes: last week's players + HOMES_SPARE, within these
 HOMES_SPARE = 2
 FIELD_PER_HOME = 3            # field nodes per home: 12 to 36
@@ -59,7 +62,9 @@ FIELD_PER_MOVE = 4            # a day adds a move per this many field nodes, rou
 MYSTERY_MIN, MYSTERY_MAX = 1, 2
 SYMMETRIC_SHARE = 0.2         # a config whose symmetric plays are under this share
 SYMMETRIC_CHANCE = 0.25       # ...of its random ones may appear symmetric instead
-HOME_OFFSET = 110.0           # world units a home sits outside its edge node
+HOME_ANGLES = range(45, 91, 5)  # degrees between a home's two lanes, which are equal in length
+HOME_SPACE = 0.6              # a home keeps this many median field lanes from any node or home
+HOME_OFFSET = 110.0           # world units a home with no room for two lanes sits outside its edge node
 MYSTERY_MAX_NODES = config.STANDARD_MAX_NODES
 FAMILY_MAX_NODES = config.STANDARD_MAX_NODES   # a config past this is never a node
 SEED_TRIES = 50
@@ -329,10 +334,13 @@ def _mystery(rng: random.Random, taken: set[tuple[str, int]]) -> tuple[dict, int
 
 def _layout(n_field: int, n_homes: int, rng: random.Random):
     """Field positions and lanes from the game's own planar mapgen, plus a ring of
-    homes: one per edge node ``peripheral_starts`` picks, pushed outward from the
-    centre, each with a single lane to its edge node. The field is meshed more
+    homes, one by each edge node ``peripheral_starts`` picks, each placed outside
+    the field with two lanes into it (``_place_homes``). The field is meshed more
     densely than a game board (``FIELD_EXTRA_EDGE_FRACTION``) so fewer nodes are
-    choke points that one well-defended score walls off."""
+    choke points that one well-defended score walls off.
+
+    ``homes`` is ``[(entries, position)]``, ``entries`` the field nodes a home's
+    lanes lead to, its edge node first."""
     knobs = Settings.defaults()
     knobs.extra_edge_fraction = FIELD_EXTRA_EDGE_FRACTION
     apply_globals(knobs)   # mapgen reads the knobs live off config
@@ -340,21 +348,151 @@ def _layout(n_field: int, n_homes: int, rng: random.Random):
     pos = {sid: s.pos for sid, s in board.systems.items()}
     lanes = sorted(tuple(sorted((lane.a, lane.b))) for lane in board.lanes.values())
     edges = mapgen.peripheral_starts(pos, min(n_homes, n_field), rng)
-    cx = sum(p[0] for p in pos.values()) / len(pos)
-    cy = sum(p[1] for p in pos.values()) / len(pos)
+    return pos, lanes, _place_homes(pos, lanes, edges)
+
+
+Point = tuple[float, float]
+
+
+class _Spot(NamedTuple):
+    """One place a home could go: lanes to ``edge`` and ``second``, equal in
+    length and ``angle`` degrees apart, from ``where``."""
+    cost: tuple
+    edge: int
+    second: int
+    where: Point
+    angle: int
+
+    def lanes(self, pos: dict) -> list[tuple[Point, Point]]:
+        return [(self.where, pos[self.edge]), (self.where, pos[self.second])]
+
+
+def _place_homes(pos: dict, lanes: list[tuple[int, int]], edges: list[int]):
+    """Place a home by each edge node, with lanes to it and to one more field
+    node, so one score on the edge node can't wall a home in. The two lanes are
+    equal in length and ``HOME_ANGLES`` apart: the home sits on the outer side of
+    the line between its two entries, on the perpendicular through its middle.
+    A home's lanes cross no lane, pass ``LANE_NODE_CLEARANCE_FRAC`` clear of
+    every other node, and enclose none; a home keeps ``HOME_SPACE`` field lanes
+    from every node and every other home.
+
+    Of a home's spots, the best leads to a neighbour of its edge node with lanes
+    nearest the field's median lane in length. The home with the fewest spots
+    left is placed next, on its best spot that leaves every home still to be
+    placed a spot of its own. A home with none (3 in 8,000) sits ``HOME_OFFSET``
+    straight out from its edge node, its second lane to the nearest field node
+    it crosses no lane to. Draws nothing from the rng, so the rest of a week is
+    what it would have been."""
+    clear = config.LANE_NODE_CLEARANCE_FRAC * config.WORLD_SIZE
+    typical = statistics.median(math.dist(pos[a], pos[b]) for a, b in lanes)
+    space = HOME_SPACE * typical
+    links: dict[int, set[int]] = {sid: set() for sid in pos}
+    for a, b in lanes:
+        links[a].add(b)
+        links[b].add(a)
+    centre = (sum(p[0] for p in pos.values()) / len(pos),
+              sum(p[1] for p in pos.values()) / len(pos))
+    field_lanes = [(pos[a], pos[b]) for a, b in lanes]
+
+    def fits(where: Point, mine: list[tuple[Point, Point]], ends: set,
+             points, others: list[tuple[Point, Point]]) -> bool:
+        """Is a home at ``where``, with lanes ``mine`` to ``ends``, clear of
+        ``points`` (nodes or homes) and of the lanes ``others``?"""
+        a, b = mine[0][1], mine[1][1]
+        for p in points:
+            if math.dist(where, p) < space:
+                return False
+            if p not in ends and (any(point_segment_dist(p, *lane) < clear for lane in mine)
+                                  or _inside(p, where, a, b)):
+                return False
+        return not any(_cross(lane, other) for lane in mine for other in others)
+
+    def spots(edge: int) -> list[_Spot]:
+        """Every spot for ``edge``'s home that the field leaves, best first."""
+        found = []
+        e = pos[edge]
+        for second in sorted(pos):
+            if second == edge:
+                continue
+            s = pos[second]
+            gap = math.dist(e, s)
+            mid = ((e[0] + s[0]) / 2, (e[1] + s[1]) / 2)
+            out = (-(s[1] - e[1]) / gap, (s[0] - e[0]) / gap)
+            if out[0] * (mid[0] - centre[0]) + out[1] * (mid[1] - centre[1]) < 0:
+                out = (-out[0], -out[1])
+            for angle in HOME_ANGLES:
+                half = math.radians(angle) / 2
+                rise = gap / 2 / math.tan(half)
+                where = (mid[0] + out[0] * rise, mid[1] + out[1] * rise)
+                spot = _Spot((second not in links[edge], abs(gap / 2 / math.sin(half) - typical),
+                              second, angle), edge, second, where, angle)
+                if fits(where, spot.lanes(pos), {e, s}, pos.values(), field_lanes):
+                    found.append(spot)
+        return sorted(found)
+
+    def beside(spot: _Spot, placed: list[_Spot]) -> bool:
+        """Can ``spot`` take a home beside the homes ``placed``?"""
+        ends = {pos[spot.edge], pos[spot.second]}
+        return fits(spot.where, spot.lanes(pos), ends, [p.where for p in placed],
+                    [lane for p in placed for lane in p.lanes(pos)]) and all(
+            fits(p.where, p.lanes(pos), {pos[p.edge], pos[p.second]}, [spot.where], spot.lanes(pos))
+            for p in placed)
+
+    every = {i: spots(edge) for i, edge in enumerate(edges)}
+    placed: dict[int, _Spot] = {}
+    while len(placed) < len(edges):
+        left = {i: [s for s in every[i] if beside(s, list(placed.values()))]
+                for i in range(len(edges)) if i not in placed and every[i] is not None}
+        if not left:
+            break
+        i = min(left, key=lambda i: (len(left[i]), i))
+        if not left[i]:
+            every[i] = None
+            continue
+        rest = [j for j in left if j != i and left[j]]
+        placed[i] = next((s for s in left[i]
+                          if all(any(beside(t, [s]) for t in left[j]) for j in rest)), left[i][0])
+    drawn = field_lanes + [lane for spot in placed.values() for lane in spot.lanes(pos)]
     homes = []
-    for edge in edges:
-        ex, ey = pos[edge]
-        length = math.hypot(ex - cx, ey - cy) or 1.0
-        homes.append((edge, (ex + (ex - cx) / length * HOME_OFFSET,
-                             ey + (ey - cy) / length * HOME_OFFSET)))
-    return pos, lanes, homes
+    for i, edge in enumerate(edges):
+        if i in placed:
+            homes.append(((edge, placed[i].second), placed[i].where))
+            continue
+        e = pos[edge]
+        length = math.dist(e, centre) or 1.0
+        where = (e[0] + (e[0] - centre[0]) / length * HOME_OFFSET,
+                 e[1] + (e[1] - centre[1]) / length * HOME_OFFSET)
+        entries = [edge]
+        drawn.append((where, e))
+        second = next((sid for sid in sorted(pos, key=lambda sid: (math.dist(where, pos[sid]), sid))
+                       if sid != edge and not any(_cross((where, pos[sid]), lane) for lane in drawn)),
+                      None)
+        if second is not None:
+            entries.append(second)
+            drawn.append((where, pos[second]))
+        homes.append((tuple(entries), where))
+    return homes
+
+
+def _inside(p: Point, a: Point, b: Point, c: Point) -> bool:
+    """Is ``p`` within the triangle ``a b c``, edges included?"""
+    def side(u: Point, v: Point) -> float:
+        return (v[0] - u[0]) * (p[1] - u[1]) - (v[1] - u[1]) * (p[0] - u[0])
+    turns = (side(a, b), side(b, c), side(c, a))
+    return min(turns) >= 0 or max(turns) <= 0
+
+
+def _cross(one, other) -> bool:
+    """Do two lanes cross? Lanes meeting at a shared end don't."""
+    if set(one) & set(other):
+        return False
+    return segments_intersect(*one, *other)
 
 
 def cut_nodes(n_field: int, lanes) -> set[int]:
     """Field nodes whose loss would split the field (articulation points of the
-    field-only graph). A home's edge node splits off its home whatever happens,
-    so homes are left out: this is about chokes inside the field."""
+    field-only graph). Homes are left out: this is about chokes inside the
+    field, and a home's own lanes are its business (``_place_homes``)."""
     links: dict[int, set[int]] = {i: set() for i in range(n_field)}
     for a, b in lanes:
         if a < n_field and b < n_field:
@@ -446,7 +584,7 @@ def build_campaign(start: dt.date, games: list[dict], active: int,
             "settings": setup,
         })
     lanes = [list(pair) for pair in lanes]
-    lanes += [[edge, n_field + i] for i, (edge, _p) in enumerate(homes)]
+    lanes += [[entry, n_field + i] for i, (entries, _p) in enumerate(homes) for entry in entries]
     name_nodes(nodes, rng)
     return {"version": GRAPH_VERSION, "week_start": start.isoformat(), "nodes": nodes,
             "lanes": lanes, "allowance": {"per_day": moves_per_day(n_field)}}
