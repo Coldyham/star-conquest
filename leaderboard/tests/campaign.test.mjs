@@ -5,6 +5,7 @@ import test from "node:test";
 
 import {
   allowance, allowanceText, attemptLines, attemptStatus, campaignMark, canAttempt, fieldCounts, fold, GRACE_MS, nodeRadius, nodeRef, nodeTitle,
+  warpText,
   foldWeek, playerHue, seatings, stateFor, waitLabel, weekBest,
   earned, perDay, utcTime, weekHistory, weekQueries,
 } from "../js/campaign.mjs";
@@ -67,9 +68,9 @@ test("an exact tie gives passage: the node stays theirs, but the matcher moves o
   assert.ok(attemptStatus(graph, state, 2, "bo").can);  // a better score there still takes it
   assert.equal(attemptStatus(graph, state, 1, "bo").why, "adjacent");
   assert.equal(holder(fold(graph, [...tied, win("bo", 1, 25)]), 1), "bo");
-  // Without the tie, node 1 is out of reach.
+  // Without the tie, node 1 is out of reach but for bo's warp.
   assert.equal(holder(fold(graph, [...walled(), win("bo", 1, 25)]), 1), "ann");
-  assert.equal(attemptStatus(graph, fold(graph, walled()), 1, "bo").why, "not-adjacent");
+  assert.equal(attemptStatus(graph, fold(graph, walled()), 1, "bo").why, "warp");
 });
 
 test("passage needs the turns and the losses both, and access to post the tie", () => {
@@ -163,7 +164,7 @@ test("names fold case, the way the board folds them", () => {
 test("what you may attempt: an empty home once, or a node beside one you hold", () => {
   const state = fold(graph, [win("ann", 10, 40)]);
   assert.ok(canAttempt(graph, state, 0, "ann"));
-  assert.ok(!canAttempt(graph, state, 1, "ann"));
+  assert.equal(attemptStatus(graph, state, 1, "ann").why, "warp");   // only by warp
   assert.ok(!canAttempt(graph, state, 11, "ann"));   // already has a home
   assert.ok(canAttempt(graph, state, 11, "bo"));
   assert.ok(!canAttempt(graph, state, 0, ""));
@@ -200,9 +201,10 @@ test("a neighbour lost while you play still counts for half an hour", () => {
   assert.equal(status.why, "grace");
   assert.equal(status.graceUntil, T0 + 230 * MIN);
   assert.deepEqual(status.beat, { turns: 30, lost: 0, name: "bo" });
-  // The page agrees with fold on the last minute: a win posted at 230 counts.
-  assert.ok(canAttempt(graph, fold(graph, base), 1, "ann", T0 + 230 * MIN));
-  assert.ok(!canAttempt(graph, fold(graph, base), 1, "ann", T0 + 231 * MIN));
+  // The page agrees with fold on the last minute: a win posted at 230 counts,
+  // and after it only ann's warp reaches the node.
+  assert.equal(attemptStatus(graph, fold(graph, base), 1, "ann", T0 + 230 * MIN).why, "grace");
+  assert.equal(attemptStatus(graph, fold(graph, base), 1, "ann", T0 + 231 * MIN).why, "warp");
 });
 
 test("a node you lose while you play it still counts for half an hour", () => {
@@ -232,7 +234,7 @@ test("a node you lose while you play it still counts for half an hour", () => {
   const status = attemptStatus(tri, fold(tri, base), 1, "ann", T0 + 235 * MIN);
   assert.equal(status.why, "grace");
   assert.equal(status.graceUntil, T0 + 240 * MIN);
-  assert.ok(!canAttempt(tri, fold(tri, base), 1, "ann", T0 + 241 * MIN));
+  assert.equal(attemptStatus(tri, fold(tri, base), 1, "ann", T0 + 241 * MIN).why, "warp");
 });
 
 test("the grace only covers a game started with access", () => {
@@ -260,16 +262,20 @@ test("which game is asking decides what the grace says", () => {
     at(1, "bo", 11, 40), at(70, "bo", 2, 30), at(140, "bo", 1, 30), at(200, "bo", 0, 20),
   ]);
   const now = T0 + 210 * MIN;
-  const ask = (game) => attemptStatus(graph, state, 1, "ann", now, game);
+  // With ann's warp used up, so a game begun now can't be one.
+  const warped = { ...state, warps: new Map([["ann", { nodeId: 2, at: T0 }]]) };
+  const ask = (game) => attemptStatus(graph, warped, 1, "ann", now, game);
   assert.equal(ask().why, "grace");                         // the page: on trust
   assert.equal(ask({ start: "adjacent" }).why, "grace");   // a game begun with access
   assert.equal(ask({ start: "" }).why, "grace");
+  // A game begun now with the warp unused would be her warp.
+  assert.equal(attemptStatus(graph, state, 1, "ann", now, { starting: true }).why, "warp");
   const late = ask({ starting: true });                     // the menu, before Start
   assert.deepEqual(late, { can: false, why: "late-start", graceUntil: T0 + 230 * MIN,
     beat: { turns: 30, lost: 0, name: "bo" }, left: null, nextAt: null });
   assert.equal(ask({ start: "late-start" }).why, "late-start");   // the game that started then
   assert.equal(ask({ start: "grace" }).why, "late-start");
-  assert.ok(!canAttempt(graph, state, 1, "ann", now, { starting: true }));
+  assert.ok(!canAttempt(graph, warped, 1, "ann", now, { starting: true }));
   // Holding a neighbour is access whoever asks.
   assert.equal(attemptStatus(graph, state, 2, "bo", now, { starting: true }).why, "own");
   assert.equal(attemptStatus(graph, state, 0, "ann", now, { starting: true }).why, "adjacent");
@@ -296,7 +302,8 @@ test("what you may attempt", () => {
   assert.equal(attemptStatus(graph, state, 11, "ann", now).why, "has-home");
   assert.equal(attemptStatus(graph, state, 11, "bo", now).why, "home-open");
   assert.equal(attemptStatus(graph, state, 0, "bo", now).why, "no-home");
-  assert.equal(attemptStatus(graph, state, 1, "ann", now).why, "not-adjacent");
+  assert.equal(attemptStatus(graph, state, 1, "ann", now).why, "warp");
+  assert.equal(attemptStatus(graph, { ...state, warps: new Map([["ann", {}]]) }, 1, "ann", now).why, "not-adjacent");
   assert.equal(attemptStatus(graph, state, 0, "", now).why, "no-name");
 });
 
@@ -587,9 +594,93 @@ test("the page's header line counts moves and names the next day's", () => {
   const now = Date.UTC(2026, 8, 29, 18, 48);
   const next = Date.UTC(2026, 8, 30);
   assert.equal(allowanceText(null), "");
-  assert.equal(allowanceText({ left: 2, perDay: 4, nextAt: next }, now), "2 moves left · +4 at 00:00 UTC (in 5 h 12 min).");
-  assert.equal(allowanceText({ left: 0, perDay: 4, nextAt: next }, now), "No moves left; 4 more at 00:00 UTC (in 5 h 12 min).");
+  assert.equal(allowanceText({ left: 2, perDay: 4, nextAt: next }, now), "2 moves left · +4 in 5 h 12.");
+  assert.equal(allowanceText({ left: 0, perDay: 4, nextAt: next }, now), "No moves left · +4 in 5 h 12.");
   assert.equal(allowanceText({ left: 1, perDay: 4, nextAt: null }, now), "1 move left, the last of the week.");
   assert.equal(allowanceText({ left: 0, perDay: 4, nextAt: null }, now), "No moves left this week.");
+  assert.equal(allowanceText({ left: 2, perDay: 4, nextAt: next }, next - 34 * 60000), "2 moves left · +4 in 34 min.");
   assert.equal(utcTime(next), "00:00 UTC");
+});
+
+// A warp: a win stamped "warp" at Start, on a node out of reach.
+const warp = (hours, name, node, turns, lost = 0) => ({ ...when(hours, name, node, turns, lost), campaign_start: "warp" });
+
+test("a warp takes a node out of reach once a week, and spends a move as any take does", () => {
+  // bo is walled in at node 2; a warp win on 0, two nodes away, takes it from ann.
+  const walledIn = [when(1, "ann", 10, 40), when(2, "ann", 0, 30), when(3, "ann", 1, 30),
+    when(25, "ann", 2, 20, 1), when(26, "bo", 11, 40)];
+  const state = fold(capped, [...walledIn, warp(27, "bo", 0, 25)]);
+  assert.equal(holder(state, 0), "bo");
+  assert.deepEqual(state.warps.get("bo"), { nodeId: 0, at: MON + 27 * HOUR });
+  assert.equal(state.spent.get("bo"), 1);
+  assert.equal(state.moves.at(-1).warp, true);
+  assert.equal(state.moves.at(-1).from, "ann");
+  // From 0 bo now reaches 1 by the ordinary rule, and a second warp counts for nothing.
+  assert.equal(attemptStatus(capped, state, 1, "bo", MON + 28 * HOUR).why, "adjacent");
+  const twice = fold(capped, [...walledIn, warp(27, "bo", 0, 25), when(27.5, "ann", 0, 10), warp(28, "bo", 1, 20)]);
+  assert.equal(holder(twice, 0), "ann");
+  assert.equal(holder(twice, 1), "ann");
+  assert.equal(attemptStatus(capped, twice, 1, "bo", MON + 29 * HOUR).why, "not-adjacent");
+});
+
+test("a warp win that makes no move leaves the warp unused, and records nothing", () => {
+  const walledIn = [when(1, "ann", 10, 40), when(2, "ann", 0, 30), when(26, "bo", 11, 40), when(26.5, "bo", 2, 30)];
+  // Short of ann's 30 turns: not a move, so the warp is still there for the next try.
+  const short = fold(capped, [...walledIn, warp(27, "bo", 0, 35)]);
+  assert.equal(holder(short, 0), "ann");
+  assert.equal(short.warps.has("bo"), false);
+  const retry = fold(capped, [...walledIn, warp(27, "bo", 0, 35), warp(28, "bo", 0, 25)]);
+  assert.equal(holder(retry, 0), "bo");
+  // Unstamped, a win on a node out of reach is still no move.
+  assert.equal(holder(fold(capped, [...walledIn, when(27, "bo", 0, 25)]), 0), "ann");
+  // With no move left (Monday's two spent on 2) the warp doesn't take, and stays unused.
+  const broke = fold(capped, [when(1, "ann", 10, 40), when(2, "ann", 0, 30),
+    when(3, "bo", 11, 40), when(4, "bo", 2, 30), when(5, "bo", 2, 20), warp(6, "bo", 0, 25)]);
+  assert.equal(broke.spent.get("bo"), 2);
+  assert.equal(holder(broke, 0), "ann");
+  assert.equal(broke.warps.has("bo"), false);
+});
+
+test("a warp tie gives passage, uses the warp and spends no move", () => {
+  const scores = [when(1, "ann", 10, 40), when(2, "ann", 0, 30, 2), when(26, "bo", 11, 40), warp(27, "bo", 0, 30, 2)];
+  const state = fold(capped, scores);
+  assert.equal(holder(state, 0), "ann");
+  assert.ok(state.passage.get(0).has("bo"));
+  assert.equal(state.warps.get("bo").nodeId, 0);
+  assert.equal(state.spent.get("bo") ?? 0, 0);
+  assert.deepEqual([state.moves.at(-1).tie, state.moves.at(-1).warp], [true, true]);
+  assert.equal(attemptStatus(capped, state, 1, "bo", MON + 28 * HOUR).why, "adjacent");
+});
+
+test("a warp needs a home, and a stamped win with reach at posting is an ordinary move", () => {
+  // cy has no home: a warp stamp gets cy nothing.
+  assert.equal(holder(fold(capped, [when(1, "ann", 10, 40), warp(2, "cy", 1, 20)]), 1), null);
+  assert.equal(attemptStatus(capped, fold(capped, []), 1, "cy", MON + HOUR).why, "no-home");
+  // bo started on 1 as a warp but took 2 first: the win on 1 is ordinary, the warp unused.
+  const state = fold(capped, [when(1, "bo", 11, 40), when(2, "bo", 2, 30), warp(3, "bo", 1, 30)]);
+  assert.equal(holder(state, 1), "bo");
+  assert.equal(state.warps.has("bo"), false);
+  assert.equal(state.moves.at(-1).warp, undefined);
+});
+
+test("the status and the page word the warp, and only a warp-stamped game is told it is one", () => {
+  const state = fold(capped, [when(1, "ann", 10, 40)]);
+  const now = MON + 2 * HOUR;
+  const status = attemptStatus(capped, state, 2, "ann", now);
+  assert.deepEqual(status, { can: true, why: "warp", graceUntil: null, beat: null, left: 2, nextAt: MON + 24 * HOUR });
+  assert.equal(attemptStatus(capped, state, 2, "ann", now, { start: "warp" }).why, "warp");
+  assert.equal(attemptStatus(capped, state, 2, "ann", now, { start: "not-adjacent" }).why, "not-adjacent");
+  assert.equal(attemptStatus(capped, state, 2, "ann", now, { start: "adjacent" }).why, "not-adjacent");
+  const lines = attemptLines(status, { now });
+  assert.equal(lines[0].text, "Out of your reach, but you can use your warp to take it.");
+  assert.equal(lines[1].text, "You can make this move (2 moves left).");
+  // With no move left, a warp waits like any other move.
+  const spent = attemptStatus(capped, { ...state, spent: new Map([["ann", 2]]) }, 2, "ann", now);
+  assert.deepEqual([spent.why, spent.can], ["warp", false]);
+  assert.match(attemptLines(spent, { now })[0].text, /won't take it until 00:00 UTC/);
+  // The header.
+  assert.equal(warpText(capped, state, "ann"), "Warp ready.");
+  assert.equal(warpText(capped, state, "bo"), "");
+  const used = fold(capped, [when(1, "ann", 10, 40), warp(2, "ann", 2, 30)]);
+  assert.equal(warpText(capped, used, "ann"), "Warp used on Node 2.");
 });

@@ -101,8 +101,9 @@ create index if not exists scores_match_id_idx
 
 -- scores.campaign_start: Challenge.campaign, the attemptStatus reason the weekly
 -- campaign gave for this node when the game started (e.g. 'adjacent'). Read by
--- js/campaign.mjs's startedWithAccess. A claim: a forged one gets no more grace
--- than a blank.
+-- js/campaign.mjs's startedWithAccess and fold. A claim: a forged one gets no
+-- more grace than a blank, and a forged 'warp' only the one warp a week every
+-- player with a home has.
 alter table public.scores add column if not exists campaign_start text not null default ''
   check (campaign_start ~ '^[a-z-]{0,20}$');
 

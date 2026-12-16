@@ -32,6 +32,12 @@
 //   spends one. A home claim, a tie, and a win that counts only through the
 //   grace spend nothing. A win posted with nothing left is not a move. A week
 //   without an allowance is uncapped, as every week before it was.
+// - A *warp*, once a week, takes a player with a home onto a field node they
+//   can't reach. The game asks first and stamps the game "warp" at Start
+//   (`WARP`); the first such win posted that makes a move (a take, which
+//   spends an allowance move as any take does, or a tie that gives passage)
+//   uses it. A stamped win that makes no move leaves it unused, and one posted
+//   once the player can reach the node is an ordinary move.
 // - Anything else is still an ordinary leaderboard score. It just isn't a move.
 //
 // No DOM and no fetch, so tests/ and the game's endpoint
@@ -52,7 +58,13 @@ export const GRACE_MS = 30 * 60 * 1000;
  * moment access was lost: a forged stamp gets no more than the rule without
  * one. Starting inside a grace is not access, or a restart would carry it.
  */
-const NO_ACCESS_AT_START = new Set(["grace", "late-start", "not-adjacent", "no-home"]);
+const NO_ACCESS_AT_START = new Set(["grace", "late-start", "not-adjacent", "no-home", "warp"]);
+
+/**
+ * The stamp, and attemptStatus's answer, for a game started on a field node
+ * the player can't reach but may warp to: once a week, onto any field node.
+ */
+export const WARP = "warp";
 
 /** Was the game behind `score` started with access to its node, as far as we know? */
 export const startedWithAccess = (score) => !NO_ACCESS_AT_START.has(score.campaign_start);
@@ -120,6 +132,8 @@ function inOrder(scores) {
  *             {..., from: the holder, tie: true}, a fortification {..., fortify: true};
  *             a take and a fortification carry the score they beat, `was: {turns, lost}`,
  *           lostAt: Map<"key|nodeId", ms>, spent: Map<playerKey, moves spent>,
+ *           warps: Map<playerKey, {nodeId, at}> (each player's warp, once used;
+ *             the move it made carries `warp: true`),
  *           standings: [{key, name, fields, home}]}
  *
  * `onMove(move, holders, passage)` is called after each move (a capture, a
@@ -138,16 +152,17 @@ export function fold(graph, scores, { onMove = null } = {}) {
   let passage = new Map();      // nodeId -> Map<playerKey, {key, name, since}>
   const best = new Map();       // nodeId -> Map<playerKey, their best win posted with access>
   const spent = new Map();      // playerKey -> moves spent from the allowance
+  const warps = new Map();      // playerKey -> {nodeId, at}: the week's warp, once used
   const captures = [];
   const moves = [];
 
   // Spend one of `key`'s moves at `at`, if they have one left.
   const spend = (key, at) => {
-    const used = spent.get(key) || 0;
-    if (used >= earned(graph, at)) return false;
-    spent.set(key, used + 1);
+    if (!canSpend(key, at)) return false;
+    spent.set(key, (spent.get(key) || 0) + 1);
     return true;
   };
+  const canSpend = (key, at) => (spent.get(key) || 0) < earned(graph, at);
   // Held it (or passage through it) now, or lost it no earlier than `since`.
   const heldSince = (key, nodeId, since) =>
     holders.get(nodeId)?.key === key || Boolean(passage.get(nodeId)?.has(key)) ||
@@ -219,21 +234,30 @@ export function fold(graph, scores, { onMove = null } = {}) {
     // within the grace, since a holder never reaches this line. A game started
     // without access counts only with access now.
     const since = startedWithAccess(score) ? at - GRACE_MS : Infinity;
-    if (![nodeId, ...links.get(nodeId)].some((other) => heldSince(key, other, since))) continue;
+    const reach = [nodeId, ...links.get(nodeId)].some((other) => heldSince(key, other, since));
+    const warp = !reach && score.campaign_start === WARP && homes.has(key) && !warps.has(key);
+    if (!reach && !warp) continue;
+    // A warp is access only for the move it makes, so a stamped win that makes
+    // none is left out entirely, even of the bests a later passage reads.
+    const tie = held && compareScores(score, held) === 0;
+    if (warp && !tie && (held && compareScores(score, held) > 0 || !canSpend(key, at))) continue;
+    const warped = warp ? { warp: true } : {};
     record(nodeId, key, score);
     if (held && compareScores(score, held) >= 0) {
       // A tie is a move when it gives passage the matcher didn't have.
       // Posting the same tie again, or a worse score, is not.
       if (repass(nodeId, at).includes(key)) {
-        moves.push({ nodeId, taker: score.user_name, from: held.name, turns: score.turns, lost: score.lost, at, tie: true });
+        if (warp) warps.set(key, { nodeId, at });
+        moves.push({ nodeId, taker: score.user_name, from: held.name, turns: score.turns, lost: score.lost, at, tie: true, ...warped });
         onMove?.(moves.at(-1), holders, passage);
       }
       continue;
     }
     // A move that counts only through the grace spends nothing: that game
     // couldn't be warned at Start. Any other spends one, or isn't a move.
-    const direct = [nodeId, ...links.get(nodeId)].some((other) => heldSince(key, other, Infinity));
+    const direct = warp || [nodeId, ...links.get(nodeId)].some((other) => heldSince(key, other, Infinity));
     if (direct && !spend(key, at)) continue;
+    if (warp) warps.set(key, { nodeId, at });
     holders.set(nodeId, entry);
     bump(key, 1, at);
     if (held) {
@@ -241,7 +265,7 @@ export function fold(graph, scores, { onMove = null } = {}) {
       lostAt.set(`${held.key}|${nodeId}`, at);
     }
     repass(nodeId, at);
-    captures.push({ nodeId, taker: score.user_name, from: held ? held.name : null, turns: score.turns, lost: score.lost, at });
+    captures.push({ nodeId, taker: score.user_name, from: held ? held.name : null, turns: score.turns, lost: score.lost, at, ...warped });
     // A take keeps the score it beat, for the page's moves.
     if (held) captures.at(-1).was = { turns: held.turns, lost: held.lost };
     moves.push(captures.at(-1));
@@ -254,7 +278,7 @@ export function fold(graph, scores, { onMove = null } = {}) {
     .sort((a, b) =>
       b.fields - a.fields || (reached.get(a.key) || 0) - (reached.get(b.key) || 0) ||
       a.name.localeCompare(b.name));
-  return { holders, passage, homes, captures, moves, lostAt, spent, standings };
+  return { holders, passage, homes, captures, moves, lostAt, spent, warps, standings };
 }
 
 /**
@@ -405,10 +429,12 @@ export function fieldCounts(graph, frames, keys = []) {
  * `can` says whether a win posted now would be a move.
  * `why` is one of "no-name", "home-open", "home-taken", "has-home", "own-home",
  * "own", "passage", "adjacent", "grace", "late-start", "no-home", "not-adjacent",
- * "spent".
+ * "spent", "warp".
  * "passage" is a node you tied the holder on: you may move on from it, and a
  * better score there takes it (`can` false when you have no move left for it).
  * "spent" is a node you could take but for the allowance: no move left.
+ * "warp" is a field node out of your reach that your unused warp would take
+ * you onto (`can` false when you have no move left for it).
  * `left` is how many moves you have left (null on a week without an
  * allowance), and `nextAt` when the next day's arrive (null on the last day).
  * `graceUntil` is when a "grace" claim lapses; `beat` is the score to beat on
@@ -447,12 +473,16 @@ export function attemptStatus(graph, state, nodeId, name, now = Date.now(), { st
   }
   const lapse = Math.max(...[nodeId, ...others].map((other) =>
     state.lostAt.get(`${key}|${other}`) ?? -Infinity)) + GRACE_MS;
-  if (lapse >= now) {
+  const fresh = starting || NO_ACCESS_AT_START.has(start);
+  if (lapse >= now && !fresh) {
     // A grace move spends nothing, so only the grace's own timer is shown.
-    const free = { ...out, left: null, nextAt: null };
-    if (starting || NO_ACCESS_AT_START.has(start)) return { ...free, why: "late-start", graceUntil: lapse, beat };
-    return { ...free, can: true, why: "grace", graceUntil: lapse, beat };
+    return { ...out, left: null, nextAt: null, can: true, why: "grace", graceUntil: lapse, beat };
   }
+  // Only a game stamped "warp" can be one (fold reads the stamp), so a game
+  // under way with any other stamp is never told it is.
+  const warpable = state.homes.has(key) && !state.warps?.has(key) && (start === WARP || !start);
+  if (warpable) return { ...out, can: !broke, why: WARP, beat };
+  if (lapse >= now) return { ...out, left: null, nextAt: null, why: "late-start", graceUntil: lapse, beat };
   return { ...out, why: state.homes.has(key) ? "not-adjacent" : "no-home" };
 }
 
@@ -468,6 +498,8 @@ const NOT_A_MOVE = {
   "no-home": "Win a home first — that's how you join.",
 };
 
+const WARP_LINE = "Out of your reach, but you can use your warp to take it.";
+
 const timeOfDay = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
 /** "00:00 UTC": when a day's moves arrive, always midnight on the week's clock. */
@@ -475,21 +507,31 @@ export const utcTime = (ms) => `${new Date(ms).toISOString().slice(11, 16)} UTC`
 
 const movesLeft = (left) => `${left} move${left === 1 ? "" : "s"} left`;
 
-/** When the next moves arrive, for a sentence: "at 00:00 UTC (in 5 h 12 min)". */
-const arrival = (nextAt, now) => `at ${utcTime(nextAt)} (in ${waitLabel(nextAt, now)})`;
-
 /**
- * The allowance in a line, for the campaign page's header: "2 moves left · +4
- * at 00:00 UTC (in 5 h 12 min)", "No moves left; 4 more at …", or on the
- * week's last day, that the week's are all there are. `purse` is allowance's.
+ * The allowance in brief, for the campaign page's header: "2 moves left · +4
+ * in 5 h 12", "No moves left · +4 in …", or on the week's last day, that the
+ * week's are all there are. `purse` is allowance's. The intro explains it.
  */
 export function allowanceText(purse, now = Date.now()) {
   if (!purse) return "";
   if (purse.nextAt === null) {
     return purse.left ? `${movesLeft(purse.left)}, the last of the week.` : "No moves left this week.";
   }
-  if (!purse.left) return `No moves left; ${purse.perDay} more ${arrival(purse.nextAt, now)}.`;
-  return `${movesLeft(purse.left)} · +${purse.perDay} ${arrival(purse.nextAt, now)}.`;
+  const left = purse.left ? movesLeft(purse.left) : "No moves left";
+  return `${left} · +${purse.perDay} in ${shortWait(purse.nextAt, now)}.`;
+}
+
+/**
+ * The warp in brief, for the campaign page's header: unused, or where it
+ * went. Blank for someone with no home, who has no warp yet.
+ */
+export function warpText(graph, state, name) {
+  const key = keyOf(name);
+  if (!state.homes.has(key)) return "";
+  const used = state.warps?.get(key);
+  if (!used) return "Warp ready.";
+  const node = graph.nodes.find((n) => n.id === used.nodeId);
+  return `Warp used on ${node ? nodeTitle(node) : `node ${used.nodeId}`}.`;
 }
 
 /** Why a move you could otherwise make won't count yet: none left, and when more come. */
@@ -512,7 +554,9 @@ export function attemptLines(status, { now = Date.now(), clock = timeOfDay } = {
       { tone: "cannot", text: brokeText("a better score here won't take it", status, now) },
     ];
   }
-  if (status.why === "spent") return [{ tone: "cannot", text: brokeText("a win here won't take it", status, now) }];
+  if (status.why === "spent" || (status.why === WARP && !status.can)) {
+    return [{ tone: "cannot", text: brokeText("a win here won't take it", status, now) }];
+  }
   if (status.why === "own" && counted) {
     return [status.left
       ? { tone: "can", text: `Yours. A better score here fortifies it, using one of your ${movesLeft(status.left)}.` }
@@ -525,6 +569,7 @@ export function attemptLines(status, { now = Date.now(), clock = timeOfDay } = {
     if (status.why === "passage") {
       lines.unshift({ tone: "can", text: `You've matched ${status.beat.name} here, so you can move on from it. It stays theirs.` });
     }
+    if (status.why === WARP) lines.unshift({ tone: "can", text: WARP_LINE });
     if (status.why === "grace") {
       lines.push({
         tone: "timer",
@@ -557,6 +602,13 @@ export function waitLabel(then, now = Date.now()) {
   const minutes = Math.max(1, Math.ceil((then - now) / 60000));
   if (minutes < 60) return `${minutes} min`;
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+}
+
+/** "34 min", "1 h 05": waitLabel for a header, where space is short. */
+export function shortWait(then, now = Date.now()) {
+  const minutes = Math.max(1, Math.ceil((then - now) / 60000));
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
 }
 
 /**
