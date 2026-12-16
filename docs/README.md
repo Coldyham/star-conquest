@@ -54,7 +54,8 @@ grows past that, split it by topic and update this page and `sections.md`.
 | [`design/gauntlet.md`](design/gauntlet.md) | Gauntlets and the tutorial: the format, board-made gauntlets, stage targets, lanes and the graph view, runs, carry-over |
 | [`design/gauntlet-gen.md`](design/gauntlet-gen.md) | Generated gauntlets: the spec, dealing and probing, where it runs, the generate form |
 | [`design/leaderboard.md`](design/leaderboard.md) | The offline bot column, checked scores, watching a replay, versioning, playstyle readings, one site with templated pages |
-| [`design/campaign.md`](design/campaign.md) | The weekly campaign: crowns, embargoes, the grace period |
+| [`design/campaign.md`](design/campaign.md) | The weekly campaign: crowns, embargoes, the grace period, passage, parallel campaigns |
+| [`design/campaign-moves.md`](design/campaign-moves.md) | Campaign moves: the daily allowance, the weekly warp, two lanes off each home |
 | [`design/campaign-fleets.md`](design/campaign-fleets.md) | Campaign fleets: real-time lanes on the meta-map (decided against) |
 | [`design/daily.md`](design/daily.md) | The daily challenge: the spec, systems by weekday, ship speed fitted to the map, made by the worker, storage, in the game and on the board; the daily puzzle |
 | [`design/other-games.md`](design/other-games.md) | Features from other games (proposed): layers on top and mechanics behind default-off settings |
@@ -133,7 +134,7 @@ records under `results/`; the argparse ones take `--help`, and each module docst
 | `spike_bench.py`, `chrome.mjs` | The Pyodide gate: decide times native, in Node and in Chrome; startup; download sizes; replay parity in Pyodide (its pygbag side, `spike_pygbag.py`, went with pygbag at cutover). `chrome.mjs` drives headless Chrome over DevTools with no npm | html-frontend.md |
 | `dump_film_fixtures.py` | Turn films for the JS `Reel` mirror's test | html-frontend.md |
 | `slim_web.py` | Strip comments and docstrings from the game zip's Python, every line kept (`build_next.py` runs it) | shell.md |
-| `campaign.py` | Generate this week's campaign map into `public.campaigns` | campaign.md |
+| `campaign.py` | Generate this week's campaign map into `public.campaigns` | campaign.md, campaign-moves.md |
 | `daily.py` | Deal and probe today's and tomorrow's daily challenge and puzzle into `public.dailies` | daily.md |
 | `try_daily.py` | Deal a weekday's daily map or puzzle (or a real day's) and open it in the game, served locally, to feel and tune the spec | daily.md |
 | `check_pbp.py` | Play a whole play-by-post match against a real endpoint | pbp.md |

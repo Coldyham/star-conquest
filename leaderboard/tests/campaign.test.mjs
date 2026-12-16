@@ -594,10 +594,11 @@ test("the page's header line counts moves and names the next day's", () => {
   const now = Date.UTC(2026, 8, 29, 18, 48);
   const next = Date.UTC(2026, 8, 30);
   assert.equal(allowanceText(null), "");
-  assert.equal(allowanceText({ left: 2, perDay: 4, nextAt: next }, now), "2 moves left · +4 at 00:00 UTC (in 5 h 12 min).");
-  assert.equal(allowanceText({ left: 0, perDay: 4, nextAt: next }, now), "No moves left; 4 more at 00:00 UTC (in 5 h 12 min).");
+  assert.equal(allowanceText({ left: 2, perDay: 4, nextAt: next }, now), "2 moves left · +4 in 5 h 12.");
+  assert.equal(allowanceText({ left: 0, perDay: 4, nextAt: next }, now), "No moves left · +4 in 5 h 12.");
   assert.equal(allowanceText({ left: 1, perDay: 4, nextAt: null }, now), "1 move left, the last of the week.");
   assert.equal(allowanceText({ left: 0, perDay: 4, nextAt: null }, now), "No moves left this week.");
+  assert.equal(allowanceText({ left: 2, perDay: 4, nextAt: next }, next - 34 * 60000), "2 moves left · +4 in 34 min.");
   assert.equal(utcTime(next), "00:00 UTC");
 });
 
@@ -671,14 +672,14 @@ test("the status and the page word the warp, and only a warp-stamped game is tol
   assert.equal(attemptStatus(capped, state, 2, "ann", now, { start: "not-adjacent" }).why, "not-adjacent");
   assert.equal(attemptStatus(capped, state, 2, "ann", now, { start: "adjacent" }).why, "not-adjacent");
   const lines = attemptLines(status, { now });
-  assert.match(lines[0].text, /you can warp here/);
+  assert.equal(lines[0].text, "Out of your reach, but you can use your warp to take it.");
   assert.equal(lines[1].text, "You can make this move (2 moves left).");
   // With no move left, a warp waits like any other move.
   const spent = attemptStatus(capped, { ...state, spent: new Map([["ann", 2]]) }, 2, "ann", now);
   assert.deepEqual([spent.why, spent.can], ["warp", false]);
   assert.match(attemptLines(spent, { now })[0].text, /won't take it until 00:00 UTC/);
   // The header.
-  assert.equal(warpText(capped, state, "ann"), "Warp ready: once this week, a win on a node you can't reach still counts.");
+  assert.equal(warpText(capped, state, "ann"), "Warp ready.");
   assert.equal(warpText(capped, state, "bo"), "");
   const used = fold(capped, [when(1, "ann", 10, 40), warp(2, "ann", 2, 30)]);
   assert.equal(warpText(capped, used, "ann"), "Warp used on Node 2.");

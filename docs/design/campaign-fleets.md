@@ -148,7 +148,7 @@ The best-score rule settles a collision with what already exists.
 ## Revisit if claimed names take hold
 
 **Closed 2026-12-15: not coming back.** The daily allowance of moves
-(`campaign.md`, "A daily allowance of moves (built)") brakes the Monday sweep,
+(`campaign-moves.md`, "A daily allowance of moves (built)") brakes the Monday sweep,
 fleets' last case, with a count rather than a clock: no wait timers, no arrival
 windows, no notifications. The third point below is the reason it was the
 better answer. The note as it stood:

@@ -92,10 +92,21 @@ const dayLabel = (date) =>
 const weekHref = (start) =>
   start.getTime() === thisWeek.getTime() ? "campaign.html" : `campaign.html?week=${weekParam(start)}`;
 
+/** "4d 10h": how long the live week has left. */
+function endsIn() {
+  const left = Math.max(0, weekAfter(week).getTime() - Date.now());
+  const days = Math.floor(left / 86400000);
+  const hours = Math.floor((left % 86400000) / 3600000);
+  return `${days ? `${days}d ` : ""}${hours}h`;
+}
+
 function drawWeeks() {
+  const label = current
+    ? ["This week", el("span", { class: "week-ends", text: ` · ends in ${endsIn()}` })]
+    : [`Week of ${dayLabel(week)}`];
   clear(weeksNav).append(
     el("a", { class: "btn", href: weekHref(weekBefore(week)), "aria-label": "Previous week", text: "‹" }),
-    el("span", { class: "week-label", text: current ? "This week" : `Week of ${dayLabel(week)}` }),
+    el("span", { class: "week-label" }, label),
     current
       ? el("span", { class: "btn ghost", "aria-hidden": "true", text: "›" })
       : el("a", { class: "btn", href: weekHref(weekAfter(week)), "aria-label": "Next week", text: "›" }),
@@ -453,23 +464,20 @@ function showCampaign(index, { keepPos = false } = {}) {
 
 function drawStatus() {
   if (!current) { statusLine.textContent = "Final standings for that week."; return; }
+  drawWeeks();
   const nowMs = Date.now();
-  const left = Math.max(0, weekAfter(week).getTime() - nowMs);
-  const days = Math.floor(left / 86400000);
-  const hours = Math.floor((left % 86400000) / 3600000);
-  // Your moves left, when this week has an allowance and the campaign is yours.
-  const purse = me && showingMine() ? allowance(graph, state, me, nowMs) : null;
-  const warp = me && showingMine() ? warpText(graph, state, me) : "";
-  const ends = `${purse ? `${allowanceText(purse, nowMs)} ` : ""}${warp ? `${warp} ` : ""}` +
-    `Ends in ${days ? `${days}d ` : ""}${hours}h.`;
-  if (offersNew() && shown < week_.campaigns.length) {
-    statusLine.textContent = `${ends} Every home here is taken: win any home to start ` +
-      `${campaignName(week_.campaigns.length)}, a parallel campaign with its own winner.`;
-  } else if (offersNew()) {
-    statusLine.textContent = `${ends} A fresh campaign on this week's graph: win any home to start it.`;
-  } else {
-    statusLine.textContent = `${ends} Dashed cyan rings are nodes you can attempt.`;
-  }
+  // Your moves left and your warp, when the campaign shown is yours; the
+  // intro explains both, so the header only counts.
+  const mine = me && showingMine();
+  const purse = mine ? allowanceText(allowance(graph, state, me, nowMs), nowMs) : "";
+  const warp = mine ? warpText(graph, state, me) : "";
+  const say = offersNew() && shown < week_.campaigns.length
+    ? `Every home here is taken: win any home to start ${campaignName(week_.campaigns.length)}, ` +
+      "a parallel campaign with its own winner."
+    : offersNew()
+      ? "A fresh campaign on this week's graph: win any home to start it."
+      : "Dashed cyan rings are nodes you can attempt.";
+  statusLine.textContent = [purse, say, warp].filter(Boolean).join(" ");
 }
 
 const nodeOf = (nodeId) => graph.nodes.find((n) => n.id === nodeId) ?? { id: nodeId };

@@ -1113,6 +1113,7 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
   color: var(--gold);
   text-transform: uppercase;
 }
+.weeks .week-ends { text-transform: none; color: var(--dim); }
 .weeks .btn.ghost { opacity: 0.4; }
 #feed-title, .section-title {
   margin: 2.5rem 0 0.6rem;
@@ -1250,8 +1251,8 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
 .feed-more { display: none; margin: 0.75rem 0 0; align-self: flex-start; }
 
 /* One column on a phone. From 56rem the territory chart and the moves take a
- * right-hand column; from 80rem the map sits in the middle, with the node card
- * and standings on its left. In both, the moves column is only as tall as the
+ * right-hand column; from 80rem the map sits in the middle, with the standings
+ * and node card on its left. In both, the moves column is only as tall as the
  * rest (its contents are taken out of flow, so they don't stretch the row)
  * until Show more lets it run on. */
 @media (min-width: 56rem) {
@@ -1261,7 +1262,7 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
     display: grid; column-gap: 2rem;
     grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
     /* The side's row takes any height the right column adds, so the card and
-     * standings stay under the map when the moves run on. */
+     * standings and card stay under the map when the moves run on. */
     grid-template-rows: auto 1fr;
     grid-template-areas: "map right" "side right";
   }
@@ -1287,8 +1288,7 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
     grid-template-areas: "side map right";
   }
   .cl-side { align-self: start; }
-  .cl-side .campaign-detail { margin-top: 0; }
-  .cl-side .campaign-detail:empty + .section-title { margin-top: 0; }
+  .cl-side > .section-title:first-child { margin-top: 0; }
 }
 
 /* -- the privacy notice (privacy.html) ------------------------------------ */

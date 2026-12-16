@@ -498,8 +498,7 @@ const NOT_A_MOVE = {
   "no-home": "Win a home first — that's how you join.",
 };
 
-const WARP_LINE = "Out of your reach, but you can warp here: once a week, a win on a node you can't " +
-  "reach still counts. Taking this one, or matching its holder, uses your warp.";
+const WARP_LINE = "Out of your reach, but you can use your warp to take it.";
 
 const timeOfDay = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
@@ -508,32 +507,29 @@ export const utcTime = (ms) => `${new Date(ms).toISOString().slice(11, 16)} UTC`
 
 const movesLeft = (left) => `${left} move${left === 1 ? "" : "s"} left`;
 
-/** When the next moves arrive, for a sentence: "at 00:00 UTC (in 5 h 12 min)". */
-const arrival = (nextAt, now) => `at ${utcTime(nextAt)} (in ${waitLabel(nextAt, now)})`;
-
 /**
- * The allowance in a line, for the campaign page's header: "2 moves left · +4
- * at 00:00 UTC (in 5 h 12 min)", "No moves left; 4 more at …", or on the
- * week's last day, that the week's are all there are. `purse` is allowance's.
+ * The allowance in brief, for the campaign page's header: "2 moves left · +4
+ * in 5 h 12", "No moves left · +4 in …", or on the week's last day, that the
+ * week's are all there are. `purse` is allowance's. The intro explains it.
  */
 export function allowanceText(purse, now = Date.now()) {
   if (!purse) return "";
   if (purse.nextAt === null) {
     return purse.left ? `${movesLeft(purse.left)}, the last of the week.` : "No moves left this week.";
   }
-  if (!purse.left) return `No moves left; ${purse.perDay} more ${arrival(purse.nextAt, now)}.`;
-  return `${movesLeft(purse.left)} · +${purse.perDay} ${arrival(purse.nextAt, now)}.`;
+  const left = purse.left ? movesLeft(purse.left) : "No moves left";
+  return `${left} · +${purse.perDay} in ${shortWait(purse.nextAt, now)}.`;
 }
 
 /**
- * The warp in a line, for the campaign page's header: unused, or where it
+ * The warp in brief, for the campaign page's header: unused, or where it
  * went. Blank for someone with no home, who has no warp yet.
  */
 export function warpText(graph, state, name) {
   const key = keyOf(name);
   if (!state.homes.has(key)) return "";
   const used = state.warps?.get(key);
-  if (!used) return "Warp ready: once this week, a win on a node you can't reach still counts.";
+  if (!used) return "Warp ready.";
   const node = graph.nodes.find((n) => n.id === used.nodeId);
   return `Warp used on ${node ? nodeTitle(node) : `node ${used.nodeId}`}.`;
 }
@@ -606,6 +602,13 @@ export function waitLabel(then, now = Date.now()) {
   const minutes = Math.max(1, Math.ceil((then - now) / 60000));
   if (minutes < 60) return `${minutes} min`;
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+}
+
+/** "34 min", "1 h 05": waitLabel for a header, where space is short. */
+export function shortWait(then, now = Date.now()) {
+  const minutes = Math.max(1, Math.ceil((then - now) / 60000));
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
 }
 
 /**
