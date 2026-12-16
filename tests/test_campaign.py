@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 import random
 from collections import deque
 from typing import Any
@@ -71,24 +72,79 @@ def test_the_week_carries_its_allowance_of_moves_scaled_to_the_field():
     assert campaign.moves_per_day(20) == 5
     assert campaign.moves_per_day(21) == 6
     graph = _graph(active=5)
-    assert graph["version"] == 2
+    assert graph["version"] == campaign.GRAPH_VERSION == 3
     assert graph["allowance"] == {"per_day": 6}
 
 
-def test_the_graph_is_connected_and_every_home_hangs_off_one_edge_node():
-    graph = _graph()
-    links = _neighbours(graph)
-    seen, queue = {0}, deque([0])
-    while queue:
-        for nxt in links[queue.popleft()] - seen:
-            seen.add(nxt)
-            queue.append(nxt)
-    assert seen == set(links)
-    kind = {n["id"]: n["kind"] for n in graph["nodes"]}
-    for node in graph["nodes"]:
-        if node["kind"] == "home":
-            (edge,) = links[node["id"]]
-            assert kind[edge] == "field"
+def test_the_graph_is_connected_and_every_home_has_two_lanes_into_the_field():
+    for active, seed in ((3, 7), (5, 8), (10, 9), (12, 3)):
+        graph = _graph(active=active, seed=seed)
+        links = _neighbours(graph)
+        seen, queue = {0}, deque([0])
+        while queue:
+            for nxt in links[queue.popleft()] - seen:
+                seen.add(nxt)
+                queue.append(nxt)
+        assert seen == set(links)
+        kind = {n["id"]: n["kind"] for n in graph["nodes"]}
+        for node in graph["nodes"]:
+            if node["kind"] == "home":
+                entries = links[node["id"]]
+                assert len(entries) == 2, (active, seed, node["id"])
+                assert {kind[e] for e in entries} == {"field"}
+
+
+def test_no_lane_crosses_another():
+    """A home's second lane is drawn only where it crosses nothing, so the
+    week's map stays as planar as the field mapgen drew."""
+    from starconquest.geometry import segments_intersect
+    for active, seed in ((3, 7), (5, 8), (10, 9), (12, 3)):
+        graph = _graph(active=active, seed=seed)
+        at = {n["id"]: (n["x"], n["y"]) for n in graph["nodes"]}
+        lanes = graph["lanes"]
+        for i, (a, b) in enumerate(lanes):
+            for c, d in lanes[i + 1:]:
+                if {a, b} & {c, d}:
+                    continue
+                assert not segments_intersect(at[a], at[b], at[c], at[d]), (active, seed, (a, b), (c, d))
+
+
+def test_a_homes_two_lanes_are_equal_in_length_and_45_to_90_degrees_apart():
+    for active, seed in ((3, 7), (5, 8), (10, 9), (12, 3)):
+        graph = _graph(active=active, seed=seed)
+        at = {n["id"]: (n["x"], n["y"]) for n in graph["nodes"]}
+        links = _neighbours(graph)
+        for node in graph["nodes"]:
+            if node["kind"] != "home":
+                continue
+            home = at[node["id"]]
+            a, b = (at[e] for e in sorted(links[node["id"]]))
+            one, two = math.dist(home, a), math.dist(home, b)
+            assert abs(one - two) <= 1.5, (active, seed, node["id"])   # positions are rounded
+            cos = ((a[0] - home[0]) * (b[0] - home[0]) + (a[1] - home[1]) * (b[1] - home[1])) / one / two
+            assert 44 <= math.degrees(math.acos(cos)) <= 91, (active, seed, node["id"])
+
+
+def test_a_home_sits_outside_its_edge_node_and_the_rest_of_the_week_is_unchanged(monkeypatch):
+    """Placing homes draws nothing from the rng: with every home left one lane
+    off its edge node, as before, the same seed deals the same week but for the
+    homes' places and lanes."""
+    two = _graph(active=5, seed=8)
+
+    def one_lane(pos, lanes, edges):
+        return [((edge,), pos[edge]) for edge in edges]
+    monkeypatch.setattr(campaign, "_place_homes", one_lane)
+    one = _graph(active=5, seed=8)
+    unplaced = [{k: v for k, v in n.items() if n["kind"] == "field" or k not in ("x", "y")}
+                for n in one["nodes"]]
+    assert unplaced == [{k: v for k, v in n.items() if n["kind"] == "field" or k not in ("x", "y")}
+                        for n in two["nodes"]]
+    homes = {n["id"] for n in two["nodes"] if n["kind"] == "home"}
+    field_lanes = [lane for lane in two["lanes"] if not set(lane) & homes]
+    assert field_lanes == [lane for lane in one["lanes"] if not set(lane) & homes]
+    # Each home's first lane is still to the edge node it hung off.
+    edge_of = {b: a for a, b in one["lanes"] if b in homes}
+    assert all([edge_of[b], b] in two["lanes"] for b in homes)
 
 
 def test_no_node_reuses_a_seed_on_the_board_or_another_node():

@@ -36,8 +36,9 @@ against, are in [`campaign-fleets.md`](campaign-fleets.md). Split out of
   below one is never a node either; nor is a setup, rolled or played, that
   fails `starts_in_time` (see "A node you can start on"); every symmetric node
   rolls one of `mapgen.SYMMETRIC_LAYOUTS`, and a config's layouts are one family:
-  "A config's layouts are one family"), and a ring of homes, one lane each off the edge
-  nodes `mapgen.peripheral_starts` picks. A *cut node* (`cut_nodes`: one whose
+  "A config's layouts are one family"), and a ring of homes off the edge
+  nodes `mapgen.peripheral_starts` picks, each with a second lane into the field
+  from the week of 21 Dec (see "Two lanes off each home"). A *cut node* (`cut_nodes`: one whose
   loss splits the field, so a single par-tight score there walls off what lies
   behind it) gets one of the week's biggest maps and never a "?"; meshing the
   field until there were none (1.2) cleared them but turned a big week into a
@@ -502,7 +503,7 @@ gives the matcher *passage*: they may move on from it as if they held it.
 
 The campaign could be dominated two ways: by speed (a Monday sweep before
 anyone else arrives, which "A daily allowance of moves" is aimed at) and by
-lockout. Lockout is the worse one. A home has one lane, so a par-tight score on
+lockout. Lockout is the worse one. A home had one lane (until "Two lanes off each home"), so a par-tight score on
 its edge node walls a newcomer in for the week, and a cut node does the same to
 whatever lies behind it. Beating a score can be impossible when the holder
 found the best line; matching it never is, since the same orders replay to the
@@ -848,8 +849,8 @@ Three ways back were weighed (2026-12-16):
 - **The warp**, taken: you still have to win, and beat the holder to take the
   node. Only the reach is waived, once.
 
-Two lanes off each home (generator, from the week of 21 Dec) went alongside it,
-so one fortified node can't wall a newcomer in to begin with.
+Two lanes off each home (below, from the week of 21 Dec) went alongside it, so
+one fortified node can't wall a newcomer in to begin with.
 
 ### The rule
 
@@ -914,6 +915,45 @@ so one fortified node can't wall a newcomer in to begin with.
   how often the leader uses theirs rather than someone walled in. If leaders
   use it to snipe, limit it to a player holding no field node, or to an empty
   node.
+
+## Two lanes off each home (built 2026-12-16, from the week of 21 Dec)
+
+Until the week of 21 Dec a home had one lane, to its edge node, so a single
+par-tight score there walled a newcomer in for the week (matkins, 14 Dec:
+Ritter's one lane led to Wöhler, held at 37t / 20 lost). Passage can't
+undo that in practice, since the embargo hides the line to match. From the week
+of 21 Dec each home has a second lane, so walling somebody in takes two hard
+scores, on two nodes, which also have to be defended.
+
+- **A home is placed on its two lanes, equal in length and 45 to 90 degrees
+  apart** (`tools/campaign.py` `_place_homes`, `HOME_ANGLES`). It sits on the
+  outer side of the line from its edge node (still `peripheral_starts`' pick, and
+  its first lane) to a second field node, on the perpendicular through its
+  middle. Its lanes cross none, pass `LANE_NODE_CLEARANCE_FRAC` clear of every
+  other node and enclose none, and it keeps `HOME_SPACE` (0.6) median field lanes
+  from every node and home. The best spot leads to a neighbour of the edge node,
+  with lanes nearest the median field lane. The first try kept each home
+  `HOME_OFFSET` out from its edge node and gave it a lane to the nearest node
+  that crossed nothing; many of those lanes ran nearly parallel to the first,
+  or twice its length.
+- **The home with the fewest spots left is placed next, on its best spot that
+  leaves every home still to come a spot.** Placing the most constrained home
+  first without that check left 0.7% of homes no spot, nearly all taken by a
+  neighbouring home; with it, 3 homes in 8,000 (1,000 laid-out weeks, 200 seeds
+  at each of 4, 6, 8, 10 and 12 homes). Those sit `HOME_OFFSET` out with a
+  second lane to the nearest node they cross nothing to. Over the rest, a lane
+  is 0.79 to 1.05 median field lanes long (5th to 95th percentile, median 1.00),
+  and the angle's median is 65 degrees. Lane length is only drawn: the campaign
+  map has no travel time.
+- **Nothing else in a week moves.** `_place_homes` draws nothing from the rng,
+  so a seed deals the same field and maps it would have with one lane, homes
+  moved (`test_a_home_sits_outside_its_edge_node_and_the_rest_of_the_week_is_unchanged`).
+  Stored weeks keep their lanes: a week is made once and never rebuilt.
+- **`GRAPH_VERSION` 3** marks a week dealt with two lanes a home. Nothing reads
+  it: `fold` reads whatever lanes the graph has, so homes, access and the
+  page's map need no change.
+- **`cut_nodes` is unchanged**: it already left homes out, so a home's edge
+  node never counted as a choke for splitting off its home.
 
 ## Parallel campaigns, friends' campaigns and the week's best
 
