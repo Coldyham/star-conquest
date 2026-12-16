@@ -168,7 +168,8 @@ test("the game says which game is asking, and only the grace hears it", async ()
   try {
     assert.equal(await why(""), "grace");
     assert.equal(await why("&start=adjacent"), "grace");
-    assert.equal(await why("&starting=1"), "late-start");
+    assert.equal(await why("&starting=1"), "warp");           // no grace, but her warp reaches it
+    assert.equal(await why("&start=warp"), "warp");
     assert.equal(await why("&start=not-adjacent"), "late-start");
     assert.equal(await why("&start=NOT%20A%20STAMP"), "grace");   // unreadable: on trust
   } finally {

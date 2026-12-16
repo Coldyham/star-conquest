@@ -2,8 +2,8 @@ import { configured, eq, select } from "./api.mjs";
 import { GAME_URL } from "./config.mjs";
 import { parseWeek, weekAfter, weekBefore, weekParam, weekStart } from "./crowns.mjs";
 import {
-  allowance, allowanceText, attemptLines, attemptStatus, canAttempt, fieldCounts, fold, foldWeek, keyOf, nodeRadius, nodeRef, nodeTitle,
-  perDay, playerHue, weekHistory, weekQueries,
+  allowance, allowanceText, attemptLines, attemptStatus, fieldCounts, fold, foldWeek, keyOf, nodeRadius, nodeRef, nodeTitle,
+  perDay, playerHue, WARP, warpText, weekHistory, weekQueries,
 } from "./campaign.mjs";
 import { deflate } from "./deflate-browser.mjs";
 import { challengeSummary, clear, el, mapPageLink, relativeTime, showError, userHref } from "./format.mjs";
@@ -175,7 +175,8 @@ function drawMap() {
   const nodes = graph.nodes.map((node) => {
     const holder = shown.get(node.id);
     const marks = [];
-    if (current && live() && showingMine() && canAttempt(graph, state, node.id, me, Date.now())) marks.push("open");
+    // A warp could reach any node, so only what's in reach without one is ringed.
+    if (current && live() && showingMine() && reachable(node.id)) marks.push("open");
     if (node.id === moved) marks.push("moved");
     if (selected === node.id) marks.push("selected");
     const label = node.mystery ? "?" : String(node.systems);
@@ -189,6 +190,12 @@ function drawMap() {
     };
   });
   drawCampaignMap(mapBox, { nodes, lanes: graph.lanes }, { onPress: chooseNode, label: "This week's campaign map" });
+}
+
+/** Could `me` move on `nodeId` now without their warp? */
+function reachable(nodeId) {
+  const status = attemptStatus(graph, state, nodeId, me, Date.now());
+  return status.can && status.why !== WARP;
 }
 
 /** Why `me` can or can't move on the selected node, and when, in a line or two. */
@@ -360,10 +367,11 @@ function moveIcon(move) {
 function moveParts(move, { at = null } = {}) {
   const who = playerLink(move.taker);
   const where = nodeLink(move.nodeId, { at });
-  if (move.tie) return [who, " matched ", playerLink(move.from), " on ", where, ", passage through it"];
+  const by = move.warp ? " by warp" : "";
+  if (move.tie) return [who, " matched ", playerLink(move.from), " on ", where, `, passage through it${by}`];
   if (move.fortify) return [who, " fortified ", where];
-  if (move.from) return [who, " took ", where, " from ", playerLink(move.from)];
-  return [who, " claimed ", where];
+  if (move.from) return [who, " took ", where, " from ", playerLink(move.from), by];
+  return [who, " claimed ", where, by];
 }
 
 /** The move's score, and for a take or a fortification the score it beat. */
@@ -451,7 +459,9 @@ function drawStatus() {
   const hours = Math.floor((left % 86400000) / 3600000);
   // Your moves left, when this week has an allowance and the campaign is yours.
   const purse = me && showingMine() ? allowance(graph, state, me, nowMs) : null;
-  const ends = `${purse ? `${allowanceText(purse, nowMs)} ` : ""}Ends in ${days ? `${days}d ` : ""}${hours}h.`;
+  const warp = me && showingMine() ? warpText(graph, state, me) : "";
+  const ends = `${purse ? `${allowanceText(purse, nowMs)} ` : ""}${warp ? `${warp} ` : ""}` +
+    `Ends in ${days ? `${days}d ` : ""}${hours}h.`;
   if (offersNew() && shown < week_.campaigns.length) {
     statusLine.textContent = `${ends} Every home here is taken: win any home to start ` +
       `${campaignName(week_.campaigns.length)}, a parallel campaign with its own winner.`;

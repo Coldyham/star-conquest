@@ -211,9 +211,15 @@ def moves_left(left: int) -> str:
     return f"{left} move{'' if left == 1 else 's'} left"
 
 
+# attemptStatus's answer for a field node out of reach that the week's one
+# warp would take you onto; stamped at Start, it is how the board knows the
+# game was played as the warp.
+WARP = "warp"
+
+
 def broke(status: Status) -> bool:
     """Would a win here be a move, but for the allowance having none left?"""
-    return status.left == 0 and status.why in ("spent", "own", "passage")
+    return status.left == 0 and status.why in ("spent", "own", "passage", WARP)
 
 
 def _next_moves(status: Status, now: float | None) -> str:
@@ -241,6 +247,7 @@ _WOULD_HAVE = {
     "spent": "A win here won't be a campaign move.",
     "own": "A better score here won't fortify it.",
     "passage": "A better score here won't take it.",
+    WARP: "A win here won't take it, so your warp stays unused.",
 }
 
 
@@ -265,6 +272,14 @@ def confirm(status: Status | None, now: float | None = None) -> tuple[str, list[
             reason,
             "It still posts as an ordinary score.",
         ]
+    if status.why == WARP:
+        lines = ["You can't reach this node, so a win here uses your warp.",
+                 "Once a week, a win on a node you can't reach still counts."]
+        if status.beat is not None:
+            turns, lost, holder = status.beat
+            lines.append(f"Held by {holder}: beat {turns} turns, {lost} lost to take it, or match it to pass through.")
+            lines.append("A win that does neither leaves your warp unused.")
+        return title, lines
     if status.why != "grace":
         return None
     grace = _live(status, status.grace_until, now)
@@ -288,7 +303,7 @@ def label(status: Status | None, now: float | None = None) -> str | None:
     if broke(status):
         until = f" until {utc_time(status.next_at)}" if status.next_at is not None else " this week"
         return f"{name}: no moves left{until}"
-    counted = status.left is not None and status.why in ("own", "adjacent", "passage")
+    counted = status.left is not None and status.why in ("own", "adjacent", "passage", WARP)
     return _label(status, name, now) + (f" · {moves_left(status.left)}" if counted else "")
 
 
@@ -310,11 +325,12 @@ def _label(status: Status, name: str, now: float | None) -> str:
             turns, lost, _holder = status.beat
             return f"{name}: post within {minutes(grace)}, beat {turns}t / {lost} lost"
         return f"{name}: post within {minutes(grace)}"
+    by = " by warp" if status.why == WARP else ""
     if status.beat is not None:
         turns, lost, holder = status.beat
         who = f"{holder}'s " if holder else ""
-        return f"{name}: beat {who}{turns}t / {lost} lost"
-    return f"{name}: open"
+        return f"{name}: beat {who}{turns}t / {lost} lost{by}"
+    return f"{name}: open{by}"
 
 
 def enabled() -> bool:
@@ -438,16 +454,17 @@ def _says(n: Near) -> str:
         take = "beat it to take it" if n.can else f"beat it to take it once you have a move{_until(n)}"
         return f"{n.holder}'s, matched at {turns}t / {lost} lost: you can move on from it, {take}{_count(n)}"
     if n.can:
+        by = ", using your warp" if n.why == WARP else ""
         if n.beat is not None:
             turns, lost = n.beat
-            return f"{n.holder}'s, beat {turns}t / {lost} lost to take it{_count(n)}"
-        return f"open, a win takes it{_count(n)}"
+            return f"{n.holder}'s, beat {turns}t / {lost} lost to take it{by}{_count(n)}"
+        return f"open, a win takes it{by}{_count(n)}"
     if n.why == "own":
         held = f"yours at {n.beat[0]}t / {n.beat[1]} lost" if n.beat is not None else "yours"
         if n.left == 0:
             return f"{held}, but no moves left{_until(n)}: a better score won't fortify it till then"
         return f"{held}, a better score fortifies it{_count(n)}"
-    if n.why == "spent":
+    if n.why in ("spent", WARP):
         return f"no moves left{_until(n)}"
     return _BLOCKED.get(n.why, "not a move for you now")
 
@@ -525,7 +542,8 @@ def graph(status: Status | None, pick: int | None = None,
     here = status.around[0]
     nodes = []
     for i, n in enumerate(status.around):
-        marks = ["moved"] if i == 0 else ["open"] if n.can else []
+        # A warp reaches any node, so only what's in reach without one is ringed.
+        marks = ["moved"] if i == 0 else ["open"] if n.can and n.why != WARP else []
         if n.node_id == pick:
             marks.append("selected")
         who = f"held by {n.holder}" if n.holder else "unclaimed"
@@ -544,6 +562,6 @@ def graph(status: Status | None, pick: int | None = None,
             yours = f"You matched {here.holder} on {here.name}: it stays theirs, but you can move on from it."
         else:
             yours = f"{here.name} · {_says(here)}."
-        ringed = " Ringed: a win there takes it." if any(n.can for n in status.around[1:]) else ""
+        ringed = " Ringed: a win there takes it." if any(n.can and n.why != WARP for n in status.around[1:]) else ""
         caption = f"{yours}{_versus(here, result)} Choose any node to see where it stands.{ringed}"
     return {"nodes": nodes, "lanes": lanes, "caption": caption}

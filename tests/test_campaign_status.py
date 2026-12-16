@@ -534,3 +534,35 @@ def test_the_end_screen_warns_when_no_move_is_left_to_fortify_with():
     assert campaign.graph(spent, 5)["caption"] == "Node 5 · no moves left this week"
     # A week without an allowance says nothing of moves.
     assert "move" not in campaign.graph(mine_around(), 3)["caption"].replace("move on", "")
+
+
+def test_a_warp_is_confirmed_before_start_and_named_in_the_side_panel():
+    """A node out of reach that the week's one warp would take you onto: the
+    game asks first, since starting it is choosing to spend the warp."""
+    t = 100.0
+    bo = {"turns": 37, "lost": 20, "name": "bo"}
+    title, lines = confirmed(status(why="warp", left=3, nextAt=MIDNIGHT), t)
+    assert title == "Campaign node 3"
+    assert lines == ["You can't reach this node, so a win here uses your warp.",
+                     "Once a week, a win on a node you can't reach still counts."]
+    _, lines = confirmed(status(why="warp", beat=bo, left=3), t)
+    assert lines[2:] == ["Held by bo: beat 37 turns, 20 lost to take it, or match it to pass through.",
+                         "A win that does neither leaves your warp unused."]
+    # With no move left, it says so rather than offering the warp.
+    _, lines = confirmed(status(why="warp", can=False, left=0, nextAt=MIDNIGHT), t)
+    assert lines[0] == "A win here won't take it, so your warp stays unused."
+    assert campaign.label(status(why="warp", left=3), t) == "Node 3: open by warp · 3 moves left"
+    assert campaign.label(status(why="warp", beat=bo, left=3), t) == "Node 3: beat bo's 37t / 20 lost by warp · 3 moves left"
+    assert campaign.stamp(status(why="warp")) == "warp"
+
+
+def test_the_end_screen_rings_no_warp_node_but_lets_one_be_played():
+    body = json.loads(answer(why="adjacent", can=True))
+    body["around"] = {"nodes": [_near(3, 0, 0), _near(5, 9, 9, why="warp")], "lanes": [[3, 5]]}
+    s = campaign.parse(json.dumps(body), 0.0)
+    assert s is not None
+    g = campaign.graph(s)
+    assert [n["marks"] for n in g["nodes"]] == [["moved"], []]
+    assert "Ringed" not in g["caption"]
+    assert 5 in campaign.playable(s)
+    assert campaign.graph(s, 5)["caption"] == "Node 5 · open, a win takes it, using your warp — choose it again to play it"

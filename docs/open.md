@@ -10,6 +10,7 @@ ships or is dropped, delete its line here (and add it to
 - bot-api.md · Who builds a compiled bot, and whether any bot may be slow (the baseline roster is `ladder.md`'s). *Open questions.*
 - campaign.md · Whether the week's symmetric share stays within the aim of 20% to 50% (47% expected after layouts became one family, at the top): recount a few weeks; if it passes half, lower `SYMMETRIC_CHANCE`, or stop counting the campaign's own deals toward a family's plays (42% measured). *A config's layouts are one family.*
 - campaign.md · The daily allowance's rate: 3 or 4 a day on a 12-node field (`FIELD_PER_MOVE`). The 7 and 14 Dec weeks were 4; 21 Dec is dealt at 3 to try both; pick after more playtesting, judged by how often players run out mid-week (5 is the step up). Also whether a home claim should start the bank, and whether a retake outside the grace should cost less. *A daily allowance of moves (built)*, "Left to decide".
+- campaign.md · Whether the warp is the way back it was meant to be: count warps used, by whom, and whether leaders spend theirs to snipe; if so, limit it to a player holding no field node, or to an empty node. *A weekly warp*, "Left to decide".
 - campaign.md · Friends' campaigns (a stored group, the id on the home claim's score, one home per week across all campaigns): whether and when to build them; what the in-game status says about which campaign a player is in. *Parallel campaigns, friends' campaigns and the week's best.*
 
 ## Proposed, not built

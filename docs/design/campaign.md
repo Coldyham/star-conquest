@@ -57,8 +57,9 @@ against, are in [`campaign-fleets.md`](campaign-fleets.md). Split out of
   week's hand-played counted scores in posting order — a home goes to the
   first win from a player without one and can't be taken; a field node falls
   to a win posted while holding a neighbour (or within `GRACE_MS` of losing
-  one, or the node itself), and a held one only to a strictly better score; see "The grace
-  period" in this file. An exact tie gives passage through the node instead
+  one, or the node itself), or to the player's one warp of the week, and a
+  held one only to a strictly better score; see "The grace
+  period" and "A weekly warp" in this file. An exact tie gives passage through the node instead
   (see "Passage: a tie lets you through"). A week can hold several campaigns on
   its one graph: `foldWeek` seats each home claim (a new campaign opens once
   every home in the newest is taken, one home per player per week) and folds
@@ -813,6 +814,106 @@ header and intro (`campaign-page.mjs`, `campaign.html`);
 Tests: `leaderboard/tests/campaign.test.mjs` (a week without an allowance
 folds uncapped), `campaign-function.test.mjs`, `tests/test_campaign.py`,
 `tests/test_campaign_status.py`.
+
+## A weekly warp (built 2026-12-16)
+
+Once a week, a player with a home may make a move on a field node they can't
+reach. It is the way back in for someone walled in, since passage is not
+enough on its own.
+
+### Why
+
+Passage promises that no score can wall anybody in, because "matching it never
+is [impossible], since the same orders replay to the same result". That holds
+only for someone who has the orders. A node's replays are embargoed while its
+week runs, so in practice a par-tight score on a home's one edge node is as
+hard to match as to beat. The week of 14 Dec showed it. matkins claimed Ritter,
+whose one lane leads to Wöhler, and took Wöhler at 174 turns. They also tied
+Trouvelot for passage. On Tuesday morning Protokletos fortified Trouvelot,
+which ended the passage, and took Wöhler at 37t / 20 lost. matkins was left
+with 11 moves banked and no node they could use them on, while five field
+nodes and two homes stood empty.
+
+Three ways back were weighed (2026-12-16):
+
+- **A weekly skip**, a free tie on a chosen node. Set aside: it is the only one
+  that needs no win; the holder's next fortification ends a tie's passage, so
+  the skip would either vanish to one move or need a passage of a new kind; and
+  it would be a stored action rather than a score, which this campaign has never had.
+- **A second home after Wednesday** while one is empty. Set aside: one home per
+  player per week is what `seatings` opens parallel campaigns by, so a second
+  home takes a newcomer's seat; a home can't be taken, so it is a foothold
+  nobody can remove; it adds a clock; and it is only as open as the empty
+  home's own edge node.
+- **The warp**, taken: you still have to win, and beat the holder to take the
+  node. Only the reach is waived, once.
+
+Two lanes off each home (generator, from the week of 21 Dec) went alongside it,
+so one fortified node can't wall a newcomer in to begin with.
+
+### The rule
+
+- **Stamped at Start, judged at posting.** `attemptStatus` answers
+  `why: "warp"` (`WARP`) on a field node out of reach for a player with a home
+  and an unused warp. Asked for a game about to start, the menu's Start
+  confirm says it would use the warp (`campaign.confirm`), and the game stamps
+  "warp" as it stamps any answer (`campaign.stamp`). `fold` then counts a win
+  stamped "warp", posted with no reach, as a move if it makes one. A warp is
+  never a standing permit: however many games were stamped, one warp counts.
+- **Only a move uses it.** The first stamped win that takes the node (beating
+  its holder, or any win on an empty one) or ties the holder for passage uses
+  the warp (`warps`, the move's `warp: true`). A stamped win that makes no move
+  (short of the holder, or with no allowance left) uses nothing, and is left
+  out of the bests a later passage reads, as if it had never been posted.
+- **A take spends an allowance move**, as any take does; a warp tie spends
+  none, as any tie. The warp waives reach, never the allowance.
+- **Reach first.** A stamped win posted once the player can reach the node (a
+  neighbour taken meanwhile) is an ordinary move, and the warp stays unused.
+- **A home is never a warp target**, and a player with no home has no warp.
+  Every player with a home gets one, the leader too: a leader already reaches
+  most of the board, and one rule for all is simpler to explain.
+- **Only a game stamped "warp" is told it is one.** A game under way with any
+  other stamp is never answered "warp", since `fold` wouldn't count it. A
+  fresh game (the menu's `starting`) is told "warp" ahead of "late-start",
+  since the warp would count where the grace wouldn't. "warp" is in
+  `NO_ACCESS_AT_START`: a warp game started without access gets no grace.
+- **No version flag.** No score carried a "warp" stamp before 2026-12-16, so
+  every stored week folds as it did (all twelve checked against the old
+  `fold`), and the warp is live in the week of 14 Dec, the one that
+  prompted it.
+
+### Signposting
+
+- **The page's header** adds `warpText`: "Warp ready: once this week, a win on
+  a node you can't reach still counts." or "Warp used on Fedorov."
+- **The node panel and game.html's note** (`attemptLines`) lead with what a
+  warp is and what uses it, then the usual move line with the count and the
+  score to beat. With no move left it reads as "spent" does.
+- **The map rings only what is in reach without a warp**, on the page
+  (`reachable`) and on the game's win screen (`campaign.graph`). A warp could
+  reach every node, so ringing them all would say nothing. A warp node on the
+  win screen can still be picked and played ("a win takes it, using your
+  warp").
+- **The Start confirm** says the win would use the warp, the score to beat or
+  match, and that a win doing neither leaves it unused; the side panel reads
+  "Fedorov: open by warp · 3 moves left".
+- **The moves feed** adds "by warp" to a take, claim or match it made.
+
+### Where it lives
+
+`fold` (`warps`, `WARP`), `attemptStatus`, `attemptLines`, `warpText` in
+`leaderboard/js/campaign.mjs`; `reachable`, `drawStatus` and `moveParts` in
+`campaign-page.mjs`; the intro in `campaign.html`; `starconquest/campaign.py`
+(`WARP`, `confirm`, `label`, `_says`, `graph`). Tests:
+`leaderboard/tests/campaign.test.mjs`, `campaign-function.test.mjs`,
+`tests/test_campaign_status.py`.
+
+### Left to decide
+
+- Whether a week shows the warp doing its job: count warps used, by whom, and
+  how often the leader uses theirs rather than someone walled in. If leaders
+  use it to snipe, limit it to a player holding no field node, or to an empty
+  node.
 
 ## Parallel campaigns, friends' campaigns and the week's best
 
