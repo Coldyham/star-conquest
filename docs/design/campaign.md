@@ -36,8 +36,9 @@ against, are in [`campaign-fleets.md`](campaign-fleets.md). Split out of
   below one is never a node either; nor is a setup, rolled or played, that
   fails `starts_in_time` (see "A node you can start on"); every symmetric node
   rolls one of `mapgen.SYMMETRIC_LAYOUTS`, and a config's layouts are one family:
-  "A config's layouts are one family"), and a ring of homes, one lane each off the edge
-  nodes `mapgen.peripheral_starts` picks. A *cut node* (`cut_nodes`: one whose
+  "A config's layouts are one family"), and a ring of homes off the edge
+  nodes `mapgen.peripheral_starts` picks, each with a second lane into the field
+  from the week of 21 Dec (see "Two lanes off each home"). A *cut node* (`cut_nodes`: one whose
   loss splits the field, so a single par-tight score there walls off what lies
   behind it) gets one of the week's biggest maps and never a "?"; meshing the
   field until there were none (1.2) cleared them but turned a big week into a
@@ -501,7 +502,7 @@ gives the matcher *passage*: they may move on from it as if they held it.
 
 The campaign could be dominated two ways: by speed (a Monday sweep before
 anyone else arrives, which "A daily allowance of moves" is aimed at) and by
-lockout. Lockout is the worse one. A home has one lane, so a par-tight score on
+lockout. Lockout is the worse one. A home had one lane (until "Two lanes off each home"), so a par-tight score on
 its edge node walls a newcomer in for the week, and a cut node does the same to
 whatever lies behind it. Beating a score can be impossible when the holder
 found the best line; matching it never is, since the same orders replay to the
@@ -813,6 +814,41 @@ header and intro (`campaign-page.mjs`, `campaign.html`);
 Tests: `leaderboard/tests/campaign.test.mjs` (a week without an allowance
 folds uncapped), `campaign-function.test.mjs`, `tests/test_campaign.py`,
 `tests/test_campaign_status.py`.
+
+## Two lanes off each home (built 2026-12-16, from the week of 21 Dec)
+
+Until the week of 21 Dec a home had one lane, to its edge node, so a single
+par-tight score there walled a newcomer in for the week (matkins, 14 Dec:
+Ritter's one lane led to Wöhler, held at 37t / 20 lost). Passage can't
+undo that in practice, since the embargo hides the line to match. From the week
+of 21 Dec each home has a second lane, so walling somebody in takes two hard
+scores, on two nodes, which also have to be defended.
+
+- **The second lane goes to the field node nearest the home whose lane would
+  cross nothing**: no field lane, no home's first lane, and no other home's
+  second lane (`tools/campaign.py` `_entries`, `HOME_LANES` 2). A home's edge
+  node is still its first lane, and `peripheral_starts` still places it.
+- **The most constrained home is placed first.** Placing homes in order left
+  0.2% to 1.5% of homes (6 to 12 homes a week) with no lane to spare, every one
+  of them blocked by another home's second lane and never by the field itself.
+  Taking the home with the fewest crossing-free lanes first left none short in
+  1,000 laid-out weeks (200 seeds at each of 4, 6, 8, 10 and 12 homes). A home
+  that found none would keep its one lane rather than cross another.
+- **What the lanes look like.** 85% of second lanes lead to a neighbour of the
+  edge node, so a home usually sits on a short triangle with two neighbouring
+  rim nodes. A second lane is a little longer than a field lane (median 221
+  world units against 153; 95th percentile 360), because the home sits
+  `HOME_OFFSET` outside the rim. Lane length is only drawn: the campaign map has
+  no travel time.
+- **Nothing else in a week moves.** `_entries` draws nothing from the rng, so
+  a seed deals the same field, homes and maps it would have with one lane
+  (`test_a_homes_first_lane_is_still_its_edge_node_and_the_rest_of_the_week_is_unchanged`).
+  Stored weeks keep their lanes: a week is made once and never rebuilt.
+- **`GRAPH_VERSION` 3** marks a week dealt with two lanes a home. Nothing reads
+  it: `fold` reads whatever lanes the graph has, so homes, access and the
+  page's map need no change.
+- **`cut_nodes` is unchanged**: it already left homes out, so a home's edge
+  node never counted as a choke for splitting off its home.
 
 ## Parallel campaigns, friends' campaigns and the week's best
 

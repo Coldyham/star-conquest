@@ -3,7 +3,7 @@
 
 The campaign (``leaderboard/campaign.html``) is a weekly map of challenges. Every
 node is an unplayed seed on a config people already play, so it is known to be
-playable. A ring of *home* systems, one lane each from an edge node, is how a
+playable. A ring of *home* systems, two lanes each into the field, is how a
 player gets on: win a home's challenge and it is yours for the week, never to be
 stolen. From there you take a field node by winning it while holding a
 neighbour, and someone else's node only by beating their score on it.
@@ -43,6 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from starconquest import ai, config, mapgen
+from starconquest.geometry import segments_intersect
 from starconquest.model import AiParams
 from starconquest.settings import (
     ADV_ECON, ADV_FOG, ADV_MAP, ADV_TRAVEL, RANDOM_STRATEGY, Settings, apply_globals,
@@ -51,7 +52,7 @@ from starconquest.settings import (
 from tools.bot_replay import MISSING_CREDENTIALS, ApiError, Supabase, credentials
 from tools.craters import CRATERS
 
-GRAPH_VERSION = 2              # 2: the week carries its allowance of moves
+GRAPH_VERSION = 3              # 2: the week carries its allowance of moves; 3: homes have two lanes
 HOMES_MIN, HOMES_MAX = 4, 12  # homes: last week's players + HOMES_SPARE, within these
 HOMES_SPARE = 2
 FIELD_PER_HOME = 3            # field nodes per home: 12 to 36
@@ -60,6 +61,7 @@ MYSTERY_MIN, MYSTERY_MAX = 1, 2
 SYMMETRIC_SHARE = 0.2         # a config whose symmetric plays are under this share
 SYMMETRIC_CHANCE = 0.25       # ...of its random ones may appear symmetric instead
 HOME_OFFSET = 110.0           # world units a home sits outside its edge node
+HOME_LANES = 2                # lanes off a home: its edge node, and the field node nearest it besides
 MYSTERY_MAX_NODES = config.STANDARD_MAX_NODES
 FAMILY_MAX_NODES = config.STANDARD_MAX_NODES   # a config past this is never a node
 SEED_TRIES = 50
@@ -330,9 +332,12 @@ def _mystery(rng: random.Random, taken: set[tuple[str, int]]) -> tuple[dict, int
 def _layout(n_field: int, n_homes: int, rng: random.Random):
     """Field positions and lanes from the game's own planar mapgen, plus a ring of
     homes: one per edge node ``peripheral_starts`` picks, pushed outward from the
-    centre, each with a single lane to its edge node. The field is meshed more
+    centre, each with lanes into the field (``_entries``). The field is meshed more
     densely than a game board (``FIELD_EXTRA_EDGE_FRACTION``) so fewer nodes are
-    choke points that one well-defended score walls off."""
+    choke points that one well-defended score walls off.
+
+    ``homes`` is ``[(entries, position)]``, ``entries`` the field nodes a home's
+    lanes lead to, its edge node first."""
     knobs = Settings.defaults()
     knobs.extra_edge_fraction = FIELD_EXTRA_EDGE_FRACTION
     apply_globals(knobs)   # mapgen reads the knobs live off config
@@ -348,13 +353,49 @@ def _layout(n_field: int, n_homes: int, rng: random.Random):
         length = math.hypot(ex - cx, ey - cy) or 1.0
         homes.append((edge, (ex + (ex - cx) / length * HOME_OFFSET,
                              ey + (ey - cy) / length * HOME_OFFSET)))
-    return pos, lanes, homes
+    return pos, lanes, _entries(pos, lanes, homes)
+
+
+def _entries(pos: dict, lanes: list[tuple[int, int]], homes: list[tuple[int, tuple[float, float]]]):
+    """Each home's lanes into the field: its edge node, then (up to ``HOME_LANES``)
+    the field nodes nearest the home whose lane would cross no lane already
+    drawn, so one score on the edge node can't wall a home in. A home with no
+    such node keeps the lanes it has. Draws nothing from the rng, so the rest of
+    a week is what it would have been."""
+    drawn = [(pos[a], pos[b]) for a, b in lanes]
+    drawn += [(where, pos[edge]) for edge, where in homes]
+    # Every lane a home could have before any other home's is drawn, nearest first.
+    options = [[sid for sid in sorted((sid for sid in pos if sid != edge),
+                                      key=lambda sid: (math.dist(where, pos[sid]), sid))
+                if not any(_cross((where, pos[sid]), other) for other in drawn)]
+               for edge, where in homes]
+    entries = [[edge] for edge, _where in homes]
+    # The home with the fewest options first, so a neighbour with plenty
+    # never takes the one lane it had.
+    for i in sorted(range(len(homes)), key=lambda i: (len(options[i]), i)):
+        where = homes[i][1]
+        for sid in options[i]:
+            if len(entries[i]) >= HOME_LANES:
+                break
+            lane = (where, pos[sid])
+            if any(_cross(lane, other) for other in drawn):
+                continue
+            entries[i].append(sid)
+            drawn.append(lane)
+    return [(tuple(mine), where) for mine, (_edge, where) in zip(entries, homes)]
+
+
+def _cross(one, other) -> bool:
+    """Do two lanes cross? Lanes meeting at a shared end don't."""
+    if set(one) & set(other):
+        return False
+    return segments_intersect(*one, *other)
 
 
 def cut_nodes(n_field: int, lanes) -> set[int]:
     """Field nodes whose loss would split the field (articulation points of the
-    field-only graph). A home's edge node splits off its home whatever happens,
-    so homes are left out: this is about chokes inside the field."""
+    field-only graph). Homes are left out: this is about chokes inside the
+    field, and a home's own lanes are its business (``_entries``)."""
     links: dict[int, set[int]] = {i: set() for i in range(n_field)}
     for a, b in lanes:
         if a < n_field and b < n_field:
@@ -446,7 +487,7 @@ def build_campaign(start: dt.date, games: list[dict], active: int,
             "settings": setup,
         })
     lanes = [list(pair) for pair in lanes]
-    lanes += [[edge, n_field + i] for i, (edge, _p) in enumerate(homes)]
+    lanes += [[entry, n_field + i] for i, (entries, _p) in enumerate(homes) for entry in entries]
     name_nodes(nodes, rng)
     return {"version": GRAPH_VERSION, "week_start": start.isoformat(), "nodes": nodes,
             "lanes": lanes, "allowance": {"per_day": moves_per_day(n_field)}}

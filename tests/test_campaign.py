@@ -71,24 +71,54 @@ def test_the_week_carries_its_allowance_of_moves_scaled_to_the_field():
     assert campaign.moves_per_day(20) == 5
     assert campaign.moves_per_day(21) == 6
     graph = _graph(active=5)
-    assert graph["version"] == 2
+    assert graph["version"] == campaign.GRAPH_VERSION == 3
     assert graph["allowance"] == {"per_day": 6}
 
 
-def test_the_graph_is_connected_and_every_home_hangs_off_one_edge_node():
-    graph = _graph()
-    links = _neighbours(graph)
-    seen, queue = {0}, deque([0])
-    while queue:
-        for nxt in links[queue.popleft()] - seen:
-            seen.add(nxt)
-            queue.append(nxt)
-    assert seen == set(links)
-    kind = {n["id"]: n["kind"] for n in graph["nodes"]}
-    for node in graph["nodes"]:
-        if node["kind"] == "home":
-            (edge,) = links[node["id"]]
-            assert kind[edge] == "field"
+def test_the_graph_is_connected_and_every_home_has_two_lanes_into_the_field():
+    for active, seed in ((3, 7), (5, 8), (10, 9), (12, 3)):
+        graph = _graph(active=active, seed=seed)
+        links = _neighbours(graph)
+        seen, queue = {0}, deque([0])
+        while queue:
+            for nxt in links[queue.popleft()] - seen:
+                seen.add(nxt)
+                queue.append(nxt)
+        assert seen == set(links)
+        kind = {n["id"]: n["kind"] for n in graph["nodes"]}
+        for node in graph["nodes"]:
+            if node["kind"] == "home":
+                entries = links[node["id"]]
+                assert len(entries) == campaign.HOME_LANES, (active, seed, node["id"])
+                assert {kind[e] for e in entries} == {"field"}
+
+
+def test_no_lane_crosses_another():
+    """A home's second lane is drawn only where it crosses nothing, so the
+    week's map stays as planar as the field mapgen drew."""
+    from starconquest.geometry import segments_intersect
+    for active, seed in ((3, 7), (5, 8), (10, 9), (12, 3)):
+        graph = _graph(active=active, seed=seed)
+        at = {n["id"]: (n["x"], n["y"]) for n in graph["nodes"]}
+        lanes = graph["lanes"]
+        for i, (a, b) in enumerate(lanes):
+            for c, d in lanes[i + 1:]:
+                if {a, b} & {c, d}:
+                    continue
+                assert not segments_intersect(at[a], at[b], at[c], at[d]), (active, seed, (a, b), (c, d))
+
+
+def test_a_homes_first_lane_is_still_its_edge_node_and_the_rest_of_the_week_is_unchanged(monkeypatch):
+    """The second lane draws nothing from the rng: with one lane a home, the
+    same seed deals the same week but for those lanes."""
+    two = _graph(active=5, seed=8)
+    monkeypatch.setattr(campaign, "HOME_LANES", 1)
+    one = _graph(active=5, seed=8)
+    assert one["nodes"] == two["nodes"]
+    assert set(map(tuple, one["lanes"])) < set(map(tuple, two["lanes"]))
+    homes = {n["id"] for n in two["nodes"] if n["kind"] == "home"}
+    extra = set(map(tuple, two["lanes"])) - set(map(tuple, one["lanes"]))
+    assert len(extra) == len(homes) and {b for _a, b in extra} == homes
 
 
 def test_no_node_reuses_a_seed_on_the_board_or_another_node():
