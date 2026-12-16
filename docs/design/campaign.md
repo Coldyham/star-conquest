@@ -824,25 +824,29 @@ undo that in practice, since the embargo hides the line to match. From the week
 of 21 Dec each home has a second lane, so walling somebody in takes two hard
 scores, on two nodes, which also have to be defended.
 
-- **The second lane goes to the field node nearest the home whose lane would
-  cross nothing**: no field lane, no home's first lane, and no other home's
-  second lane (`tools/campaign.py` `_entries`, `HOME_LANES` 2). A home's edge
-  node is still its first lane, and `peripheral_starts` still places it.
-- **The most constrained home is placed first.** Placing homes in order left
-  0.2% to 1.5% of homes (6 to 12 homes a week) with no lane to spare, every one
-  of them blocked by another home's second lane and never by the field itself.
-  Taking the home with the fewest crossing-free lanes first left none short in
-  1,000 laid-out weeks (200 seeds at each of 4, 6, 8, 10 and 12 homes). A home
-  that found none would keep its one lane rather than cross another.
-- **What the lanes look like.** 85% of second lanes lead to a neighbour of the
-  edge node, so a home usually sits on a short triangle with two neighbouring
-  rim nodes. A second lane is a little longer than a field lane (median 221
-  world units against 153; 95th percentile 360), because the home sits
-  `HOME_OFFSET` outside the rim. Lane length is only drawn: the campaign map has
-  no travel time.
-- **Nothing else in a week moves.** `_entries` draws nothing from the rng, so
-  a seed deals the same field, homes and maps it would have with one lane
-  (`test_a_homes_first_lane_is_still_its_edge_node_and_the_rest_of_the_week_is_unchanged`).
+- **A home is placed on its two lanes, equal in length and 45 to 90 degrees
+  apart** (`tools/campaign.py` `_place_homes`, `HOME_ANGLES`). It sits on the
+  outer side of the line from its edge node (still `peripheral_starts`' pick, and
+  its first lane) to a second field node, on the perpendicular through its
+  middle. Its lanes cross none, pass `LANE_NODE_CLEARANCE_FRAC` clear of every
+  other node and enclose none, and it keeps `HOME_SPACE` (0.6) median field lanes
+  from every node and home. The best spot leads to a neighbour of the edge node,
+  with lanes nearest the median field lane. The first try kept each home
+  `HOME_OFFSET` out from its edge node and gave it a lane to the nearest node
+  that crossed nothing; many of those lanes ran nearly parallel to the first,
+  or twice its length.
+- **The home with the fewest spots left is placed next, on its best spot that
+  leaves every home still to come a spot.** Placing the most constrained home
+  first without that check left 0.7% of homes no spot, nearly all taken by a
+  neighbouring home; with it, 3 homes in 8,000 (1,000 laid-out weeks, 200 seeds
+  at each of 4, 6, 8, 10 and 12 homes). Those sit `HOME_OFFSET` out with a
+  second lane to the nearest node they cross nothing to. Over the rest, a lane
+  is 0.79 to 1.05 median field lanes long (5th to 95th percentile, median 1.00),
+  and the angle's median is 65 degrees. Lane length is only drawn: the campaign
+  map has no travel time.
+- **Nothing else in a week moves.** `_place_homes` draws nothing from the rng,
+  so a seed deals the same field and maps it would have with one lane, homes
+  moved (`test_a_home_sits_outside_its_edge_node_and_the_rest_of_the_week_is_unchanged`).
   Stored weeks keep their lanes: a week is made once and never rebuilt.
 - **`GRAPH_VERSION` 3** marks a week dealt with two lanes a home. Nothing reads
   it: `fold` reads whatever lanes the graph has, so homes, access and the

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 import random
 from collections import deque
 from typing import Any
@@ -89,7 +90,7 @@ def test_the_graph_is_connected_and_every_home_has_two_lanes_into_the_field():
         for node in graph["nodes"]:
             if node["kind"] == "home":
                 entries = links[node["id"]]
-                assert len(entries) == campaign.HOME_LANES, (active, seed, node["id"])
+                assert len(entries) == 2, (active, seed, node["id"])
                 assert {kind[e] for e in entries} == {"field"}
 
 
@@ -108,17 +109,42 @@ def test_no_lane_crosses_another():
                 assert not segments_intersect(at[a], at[b], at[c], at[d]), (active, seed, (a, b), (c, d))
 
 
-def test_a_homes_first_lane_is_still_its_edge_node_and_the_rest_of_the_week_is_unchanged(monkeypatch):
-    """The second lane draws nothing from the rng: with one lane a home, the
-    same seed deals the same week but for those lanes."""
+def test_a_homes_two_lanes_are_equal_in_length_and_45_to_90_degrees_apart():
+    for active, seed in ((3, 7), (5, 8), (10, 9), (12, 3)):
+        graph = _graph(active=active, seed=seed)
+        at = {n["id"]: (n["x"], n["y"]) for n in graph["nodes"]}
+        links = _neighbours(graph)
+        for node in graph["nodes"]:
+            if node["kind"] != "home":
+                continue
+            home = at[node["id"]]
+            a, b = (at[e] for e in sorted(links[node["id"]]))
+            one, two = math.dist(home, a), math.dist(home, b)
+            assert abs(one - two) <= 1.5, (active, seed, node["id"])   # positions are rounded
+            cos = ((a[0] - home[0]) * (b[0] - home[0]) + (a[1] - home[1]) * (b[1] - home[1])) / one / two
+            assert 44 <= math.degrees(math.acos(cos)) <= 91, (active, seed, node["id"])
+
+
+def test_a_home_sits_outside_its_edge_node_and_the_rest_of_the_week_is_unchanged(monkeypatch):
+    """Placing homes draws nothing from the rng: with every home left one lane
+    off its edge node, as before, the same seed deals the same week but for the
+    homes' places and lanes."""
     two = _graph(active=5, seed=8)
-    monkeypatch.setattr(campaign, "HOME_LANES", 1)
+
+    def one_lane(pos, lanes, edges):
+        return [((edge,), pos[edge]) for edge in edges]
+    monkeypatch.setattr(campaign, "_place_homes", one_lane)
     one = _graph(active=5, seed=8)
-    assert one["nodes"] == two["nodes"]
-    assert set(map(tuple, one["lanes"])) < set(map(tuple, two["lanes"]))
+    unplaced = [{k: v for k, v in n.items() if n["kind"] == "field" or k not in ("x", "y")}
+                for n in one["nodes"]]
+    assert unplaced == [{k: v for k, v in n.items() if n["kind"] == "field" or k not in ("x", "y")}
+                        for n in two["nodes"]]
     homes = {n["id"] for n in two["nodes"] if n["kind"] == "home"}
-    extra = set(map(tuple, two["lanes"])) - set(map(tuple, one["lanes"]))
-    assert len(extra) == len(homes) and {b for _a, b in extra} == homes
+    field_lanes = [lane for lane in two["lanes"] if not set(lane) & homes]
+    assert field_lanes == [lane for lane in one["lanes"] if not set(lane) & homes]
+    # Each home's first lane is still to the edge node it hung off.
+    edge_of = {b: a for a, b in one["lanes"] if b in homes}
+    assert all([edge_of[b], b] in two["lanes"] for b in homes)
 
 
 def test_no_node_reuses_a_seed_on_the_board_or_another_node():
