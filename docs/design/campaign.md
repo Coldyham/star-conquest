@@ -325,7 +325,8 @@ time. Both are worked out from the same `fold`, never stored:
 - **The moves read at a glance**: an icon per kind of move (home, claim,
   take, match, fortify) in the mover's colour; every name in its colour (a
   lighter `playerHue`); a take or fortification's beaten score (`fold`'s
-  `was`); every node name a link to `?node=` that selects it in place, and
+  `was`), the passage it ended (`ended`) and any warp it gave back
+  (`warpBack`); every node name a link to `?node=` that selects it in place, and
   in the moves also takes the scrubber to that move.
 - **The replay bar is built once and then updated.** Rebuilding it on each
   step dropped a drag on the scrubber after one move (fixed 2026-12-10).
@@ -529,7 +530,9 @@ to have posted first.
   takes the node with a better one, every passage that no longer ties goes,
   stamped in `lostAt` at that moment, so the grace covers a game already under
   way through it exactly as it covers a lost neighbour. Match the new bar to
-  get it back.
+  get it back. The move that ended it says so in the moves ("ending passage
+  for matkins", `fold`'s `ended`, 2026-12-16): a fortification right after a
+  match read as if it changed nothing.
 - **A tie takes nothing.** It changes no holder, makes no capture, and spends
   nothing from the allowance. It is still a move in the week's history
   (2026-12-02): a tie that gives passage the matcher didn't have is in

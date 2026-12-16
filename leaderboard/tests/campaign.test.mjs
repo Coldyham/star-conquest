@@ -615,12 +615,53 @@ test("a warp takes a node out of reach once a week, and spends a move as any tak
   assert.equal(state.spent.get("bo"), 1);
   assert.equal(state.moves.at(-1).warp, true);
   assert.equal(state.moves.at(-1).from, "ann");
-  // From 0 bo now reaches 1 by the ordinary rule, and a second warp counts for nothing.
+  // From 0 bo now reaches 1 by the ordinary rule, and the warp stays used while bo holds 0.
   assert.equal(attemptStatus(capped, state, 1, "bo", MON + 28 * HOUR).why, "adjacent");
-  const twice = fold(capped, [...walledIn, warp(27, "bo", 0, 25), when(27.5, "ann", 0, 10), warp(28, "bo", 1, 20)]);
-  assert.equal(holder(twice, 0), "ann");
-  assert.equal(holder(twice, 1), "ann");
-  assert.equal(attemptStatus(capped, twice, 1, "bo", MON + 29 * HOUR).why, "not-adjacent");
+  assert.equal(warpText(capped, state, "bo"), "Warp used on Node 0.");
+});
+
+test("a player left with only their home gets a used warp back, and the move that did it says so", () => {
+  const walledIn = [when(1, "ann", 10, 40), when(2, "ann", 0, 30), when(3, "ann", 1, 30),
+    when(25, "ann", 2, 20, 1), when(26, "bo", 11, 40)];
+  // ann retakes 0, bo's one field node: bo is back to their home, warp and all.
+  const routed = [...walledIn, warp(27, "bo", 0, 25), when(27.5, "ann", 0, 10)];
+  const state = fold(capped, routed);
+  assert.equal(state.warps.has("bo"), false);
+  assert.deepEqual(state.moves.at(-1).warpBack, ["bo"]);
+  assert.equal(warpText(capped, state, "bo"), "Warp ready.");
+  assert.equal(attemptStatus(capped, state, 1, "bo", MON + 29 * HOUR).why, "warp");   // past the grace on 0
+  // ...and a second warp takes 1.
+  const again = fold(capped, [...routed, warp(29, "bo", 1, 20)]);
+  assert.equal(holder(again, 1), "bo");
+  assert.equal(again.warps.get("bo").nodeId, 1);
+});
+
+test("passage is a way out too: the warp comes back only when it ends", () => {
+  // bo ties 2 for passage, then warps onto 0; ann retakes 0, but bo still has passage.
+  const scores = [when(1, "ann", 10, 40), when(2, "ann", 0, 30), when(3, "ann", 1, 30),
+    when(25, "ann", 2, 20, 1), when(26, "bo", 11, 40), when(26.5, "bo", 2, 20, 1),
+    warp(27, "bo", 0, 25), when(27.5, "ann", 0, 10)];
+  const state = fold(capped, scores);
+  assert.ok(state.warps.has("bo"));
+  assert.equal(state.moves.at(-1).warpBack, undefined);
+  // ann fortifies 2 (Wednesday's moves): bo's passage ends, and with it bo's last way out.
+  const raised = fold(capped, [...scores, when(49, "ann", 2, 19, 1)]);
+  const fortify = raised.moves.at(-1);
+  assert.equal(fortify.fortify, true);
+  assert.deepEqual([fortify.ended, fortify.warpBack], [["bo"], ["bo"]]);
+  assert.equal(raised.warps.has("bo"), false);
+});
+
+test("a fortification or take names the match it displaced", () => {
+  const tied = [...walled(), win("bo", 2, 20, 1)];
+  const raised = fold(graph, [...tied, win("ann", 2, 19, 1)]).moves.at(-1);
+  assert.deepEqual([raised.fortify, raised.ended, raised.warpBack], [true, ["bo"], undefined]);  // bo's warp was never used
+  // A take with a better score ends the matcher's passage too; the old holder isn't listed.
+  const three = { nodes: [...graph.nodes, { id: 12, kind: "home" }], lanes: [...graph.lanes, [12, 2]] };
+  const taken = fold(three, [...tied, win("cy", 12, 40), win("cy", 2, 18)]).moves.at(-1);
+  assert.deepEqual([taken.from, taken.ended], ["ann", ["bo"]]);
+  // A fortification that leaves the tie standing ends nothing.
+  assert.equal(fold(graph, [...walled(), win("ann", 2, 19, 1)]).moves.at(-1).ended, undefined);
 });
 
 test("a warp win that makes no move leaves the warp unused, and records nothing", () => {

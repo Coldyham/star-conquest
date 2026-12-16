@@ -385,11 +385,22 @@ function moveParts(move, { at = null } = {}) {
   return [who, " claimed ", where, by];
 }
 
-/** The move's score, and for a take or a fortification the score it beat. */
+/** Names as links in their colours: "a", "a and b", "a, b and c". */
+function nameList(names) {
+  return names.flatMap((name, i) =>
+    [i === 0 ? "" : i === names.length - 1 ? " and " : ", ", playerLink(name)]).filter(Boolean);
+}
+
+/**
+ * The move's score, and for a take or a fortification the score it beat, the
+ * passage it ended (a match it displaced) and any warp it gave back.
+ */
 function scoreParts(move) {
   return [
     `, ${move.turns} turns · ${move.lost} lost`,
     move.was ? el("span", { class: "was", text: ` (was ${move.was.turns} · ${move.was.lost})` }) : null,
+    ...(move.ended ? [", ending passage for ", ...nameList(move.ended)] : []),
+    ...(move.warpBack ? [" · warp back for ", ...nameList(move.warpBack)] : []),
   ].filter(Boolean);
 }
 

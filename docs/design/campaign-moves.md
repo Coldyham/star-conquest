@@ -307,6 +307,16 @@ one fortified node can't wall a newcomer in to begin with.
   none, as any tie. The warp waives reach, never the allowance.
 - **Reach first.** A stamped win posted once the player can reach the node (a
   neighbour taken meanwhile) is an ordinary move, and the warp stays unused.
+- **Left with only a home, a used warp comes back** (2026-12-16). When a take
+  leaves a player with no field node and no passage, or a fortification or
+  take ends the last passage of a player with no field node, their used warp
+  is unused again (`warps` loses them; the move carries `warpBack`). The warp
+  is for the walled in, and that player is walled in again however they got
+  there, by losing what the warp won or what they held before it. Losing
+  everything is the price, so nobody can bank a second warp; passage counts as
+  a way out, since it is one, and a warp tie's passage ending gives the warp
+  back too. It moves no stored week: nobody had used a warp when it was built,
+  and all twelve weeks fold as before.
 - **A home is never a warp target**, and a player with no home has no warp.
   Every player with a home gets one, the leader too: a leader already reaches
   most of the board, and one rule for all is simpler to explain.
@@ -337,7 +347,10 @@ one fortified node can't wall a newcomer in to begin with.
 - **The Start confirm** says the win would use the warp, the score to beat or
   match, and that a win doing neither leaves it unused; the side panel reads
   "Fedorov: open by warp · 3 moves left".
-- **The moves feed** adds "by warp" to a take, claim or match it made.
+- **The moves feed** adds "by warp" to a take, claim or match it made, and
+  "· warp back for matkins" to the take or fortification that gave one back.
+  The intro's paragraph ends "Lose everything but your home and a used warp
+  comes back."
 
 ### Where it lives
 
