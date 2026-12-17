@@ -330,7 +330,7 @@ line gives only the verdict. Ideas that lost are in
 - marshal-flow.md · **A non-oracle successor to marshal.** `FLOW_AVOIDS_ABANDONED`, `RELIEF_AWARE`, `FAST_GUARD_WEIGHT`; the `tools/sweep.py` smoke-gate quirk.
 - marshal-flow.md · **The empty interior is the retreat.** Spearhead loses; `DEEP_RELIEF` inert. **Denying the swap** (`DENY_SWAP_MIN_TURNS` 4).
 - marshal-flow.md · **When a doomed garrison leaves** (`EVAC_AT` deleted).
-- marshal-flow.md · **A doomed step the striker saw coming (`STEP_RELIEF`, shipped 2026-12-17).** A doomed garrison's step prices the striker's same-turn relief: in the posted games the stock step failed 86 of 114 times against the person; roster +0.49 (z +2.63), Council takes a turn longer.
+- marshal-flow.md · **A doomed step the striker saw coming (`STEP_RELIEF`, shipped 2026-12-17).** A doomed garrison's step prices the striker's same-turn relief: in the posted games the stock step failed 86 of 114 times against the person; roster +0.49 (z +2.63), Council takes a turn longer; turns to win against the weak bots level.
 - marshal-flow.md · **What the board's human wins say (2026-09-30).** Hold test deleted; `FEED` shipped (re-tuned in marshal-joint.md); `TRICKLE_GATE` null.
 - marshal-flow.md · **Holding a capture before the counter.** `HOLD_FOLLOW` kept off behind its flag; `BACKFILL` deleted.
 

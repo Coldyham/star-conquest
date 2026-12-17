@@ -598,6 +598,24 @@ and 11 at 11): Council wins almost all of them either way (0.3% and 0.6% for
 marshal), so the reading is its turns to win: **+1.0 turns** with the switch
 (z +1.98; longer in 139 games, shorter in 94), +2.6 at 18 nodes (z +3.2).
 
+**Turns to win against the weak bots** (`tools/win_turns.py --bot marshal`,
+the default six cells against heuristic, rusherplus and thinker, every seat;
+the switch at 1.0 paired against 0.0 on a tree patched to it, 3,900 pairs a
+block). The worry was that a more careful step makes marshal slower. It does
+not:
+
+    block                  beats   z      Δwon     z     Δturns (both won)   z     phase split (turns)
+    screen, 7,000,000      49.9%  -0.3   -0.1pt  -1.0         +0.1%        +0.9   +0.3 / -0.1 / +0.1
+    fresh,  7,900,000      49.5%  -1.6   -0.2pt  -1.6         +0.1%        +0.9   -0.2 /  0.0 /  0.0
+
+No cell repeats across the blocks (the largest, 18:6:2 against thinker, +2.8%
+turns at z +1.9 on the fresh block only). The switch changes about one game in
+five (689 and 726 of 3,900), and as many get longer as shorter (310 / 311, 332 /
+329). Both blocks together: 7,144 wins against 7,159 of 7,800, -0.19 points,
+z -1.63 over 200 seeds. Against bots that cannot see the step coming it is
+level, perhaps a fraction of a point worse, as the duels against stock marshal
+were.
+
 The person's habit is what it is for; every bot that reads marshal's decide
 reads the same thing, and the blind ones cost at most a point.
 
