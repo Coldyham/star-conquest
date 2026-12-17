@@ -204,6 +204,8 @@ and `_flow_to_front` seeded from all of them with nothing removing the
 `doomed - saved` set Phase 1/2 had just built. A rear system routinely flowed its
 surplus toward a doomed front whose garrison was retreating — often to that very
 rear system — and the two crossed in flight, landing the surplus on the enemy.
+It was the largest single loss in the census above: 38 ships per player per game
+at 24 nodes / 6 ly-per-turn.
 Fix: `giving_up = frozenset(sid for sid in doomed if sid not in saved)`, built
 independently of `AVOID_ABANDONED` (which only governs where `_evacuate` itself
 retreats to), subtracted from both `live_frontier` and the `owned` set the BFS
