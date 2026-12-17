@@ -138,7 +138,7 @@ def play(consts: dict, cell_spec: str, seed: int, opp: str, cand_seat: int, cap:
     """One game: the candidate's score in [0, 1], the turns played, and seconds.
 
     ``opp`` names the other seats in order, joined by ``+`` for a free-for-all
-    (``knower+actuary`` is a three-seat game). A duel at the turn cap scores
+    (``knower+actuary`` is a three-seat game). A seat may name its stop, ``knower:3``. A duel at the turn cap scores
     ``TIMEOUT_LEAD`` for the side ahead; a free-for-all scores only a win.
     """
     _worker_setup()
@@ -157,9 +157,10 @@ def play(consts: dict, cell_spec: str, seed: int, opp: str, cand_seat: int, cap:
         if p.is_neutral:
             continue
         p.is_human = False
-        strategy = CAND if pid == cand_seat else next(rest)
+        strategy, _, stop = (CAND if pid == cand_seat else next(rest)).partition(":")
         p.ai_strategy = strategy
-        p.ai_params = replace(p.ai_params, aux=OPP_AUX.get(strategy, p.ai_params.aux))
+        aux = float(stop) if stop else OPP_AUX.get(strategy, p.ai_params.aux)
+        p.ai_params = replace(p.ai_params, aux=aux)
     while state.winner is None and state.turn < cap:
         engine.end_turn(state, decide=ai.decide)
     if state.winner is not None:
