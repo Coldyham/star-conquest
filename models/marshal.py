@@ -136,6 +136,10 @@ REMNANT_MAX_PLAYERS = 2         # ...while at most this many players are alive:
                                  # for the same system" in docs/design/marshal-pricing.md
 SPARE_TARGET = True             # Phase 3: a priced strike on a rival spends the
                                  # guard its source keeps against that same target
+STEP_RELIEF = 0.0               # _evacuate (a): a doomed garrison stepping into a
+                                 # system held by a player striking it prices the
+                                 # relief that player can launch this same turn,
+                                 # weighted by this; 0 = off (see _required)
 
 
 # --------------------------------------------------------------------------- #
@@ -436,7 +440,7 @@ def _relief_in_flight(state, target, warning: int) -> int:
     return total
 
 
-def _required(state, pid, target, dist: int) -> int:
+def _required(state, pid, target, dist: int, foreseen: float = 0.0) -> int:
     """Ships needed to be *sure* of taking ``target`` when arriving in ``dist`` turns.
 
     Priced against whoever is standing there *when we land*, which is not always
@@ -493,6 +497,12 @@ def _required(state, pid, target, dist: int) -> int:
     Shipped for correctness at a measured null, since it changes about one price
     in a thousand. See "The attack side of the pile-up" in
     `docs/design/marshal-pricing.md`.
+
+    ``foreseen`` is for a strike the target's owner knows is coming before it
+    is on the lane: a doomed garrison stepping into the system of a player
+    striking it. That player can launch relief the same turn we do, so relief
+    counts over the whole ``dist`` window, not ``dist - 1``, weighted by
+    ``foreseen`` where that is more than the usual weights.
     """
     ships = target.ships
     if target.owner_id == 0:  # static neutral garrison — no production, no reinforcement
@@ -502,10 +512,14 @@ def _required(state, pid, target, dist: int) -> int:
         return static
     defence = (ships + _inbound(state, target.id, target.owner_id, dist)
                + _production_by(target, dist))
-    if RELIEF_AWARE > 0:
-        defence += math.ceil(RELIEF_AWARE * _relief_capacity(state, target, dist - 1))
-    if RELIEF_IN_FLIGHT > 0:
-        defence += math.ceil(RELIEF_IN_FLIGHT * _relief_in_flight(state, target, dist - 1))
+    relief = RELIEF_AWARE * _relief_capacity(state, target, dist - 1)
+    if foreseen > 0:
+        relief = max(relief, foreseen * _relief_capacity(state, target, dist))
+    if relief > 0:
+        defence += math.ceil(relief)
+    in_flight = max(RELIEF_IN_FLIGHT, foreseen)
+    if in_flight > 0:
+        defence += math.ceil(in_flight * _relief_in_flight(state, target, dist - 1))
     by_turn: dict[int, list[int]] = defaultdict(list)
     for turn, _owner, incoming in _rival_waves(state, pid, target.id, dist):
         by_turn[turn].append(incoming)
@@ -717,12 +731,17 @@ def _evacuate(state, pid, s, max_prod: int, abandoned=frozenset(), risk_ok: bool
         return None
 
     # (a) Step forward into the richest system we can still take with what's here.
+    #     A player striking ``s`` knows this garrison moves now (``STEP_RELIEF``).
+    strikers = ({f.owner_id for f in state.fleets
+                 if f.dest_id == s.id and f.owner_id != pid}
+                if STEP_RELIEF > 0 else set())
     caps = []
     for n in s.neighbors:
         o = sysmap[n]
         if o.owner_id != pid:
             dist = state.travel_turns(s.id, n) or 1
-            if ships >= _required(state, pid, o, dist):
+            foreseen = STEP_RELIEF if o.owner_id in strikers else 0.0
+            if ships >= _required(state, pid, o, dist, foreseen):
                 caps.append((_richness(state, pid, o, max_prod), -o.ships, n))
     if caps:
         caps.sort(reverse=True)
