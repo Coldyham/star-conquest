@@ -958,9 +958,9 @@ def _doomed_step(striker):
     return state
 
 
-def test_a_doomed_step_ignores_same_turn_relief_by_default(ma):
+def test_a_doomed_step_without_step_relief_walks_into_the_bait(ma):
     """The bait: R's relief launched with the step is invisible, so 10 go into U."""
-    assert ma.STEP_RELIEF == 0.0
+    ma.STEP_RELIEF = 0.0
     orders = ai.decide(_doomed_step(striker=1), 2)
     assert [(o.source_id, o.dest_id, o.ships) for o in orders] == [(1, 2, 10)]
 

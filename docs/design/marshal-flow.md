@@ -548,6 +548,59 @@ turns the whole garrison is out of the game. A capture that opens during the wai
 is rare, because the step-forward branch has already looked for one on the turn
 the system was doomed.
 
+## A doomed step the striker saw coming (`STEP_RELIEF`, shipped 2026-12-17)
+
+The one bait that still caught marshal, as the person who plays it most
+described it: thinning a system next to marshal does not draw a strike, but
+striking marshal hard enough to doom a system does, because the doomed garrison
+steps forward into the system the bait was laid in, and the person relieves it
+on the same turn.
+
+Thinning alone fails because a Phase 3 strike spends only what the guard leaves.
+A doomed garrison has no guard, so all of it goes. `_required` prices relief
+over `dist - 1` turns, the warning a strike gives once it is on the lane. That is
+right for a strike nobody expected, and wrong for this one: the player whose
+fleets doom the system knows the garrison moves this turn, and relief launched
+alongside the step lands within `dist`. With `STEP_RELIEF`, a step into a system
+held by a player with fleets inbound on the doomed system counts relief over the
+whole `dist` window at that weight (in flight too, at the larger of the two
+weights). Other owners and neutrals are priced as before. Board facts only.
+
+**The posted games.** Every public replay on the current rules with a marshal
+seat (251 of 1,092), each board shown to today's marshal with the switch at 0
+and at 1.0: 151 steps dropped, 144 of them where the game really played the
+stock step, so the replay says what it met.
+
+    target held by       steps   stock step failed   relief sent that turn   ships lost / taken
+    the person            114         86                 87 (82 failed)           1,060 / 257
+    a bot                  30          6                 12 (6 failed)               34 / 146
+
+Against the person the dropped step is three times in four a garrison walked
+into relief launched beside it; against a bot it is mostly a capture given up,
+since a blind bot does not see the step coming.
+
+**Duels against stock marshal** (`tools/sweep.py`, 200 seeds, random 18, 24 and
+30 at 6 ly/turn, 24 at 12 and at 3): 48.7% at 1.0 and 48.6% at 0.85, not
+significant; by seed -1.3 points (z -2.3), but the halves disagree (-2.4 and
+-0.1), so not reproduced. 0.85 and 1.0 play nearly alike (the result differs
+in 23 games of 2,000).
+
+**Against the roster** (`tools/const_train.py --confirm step_relief --fixed
+STEP_RELIEF=1.0`, its pre-registered rule, 32,200 games on fresh seeds from
+7,300,000): weighted **+0.49 points, z +2.63**; knower (Predict) +0.95 (z
++2.95), actuary +0.72 (z +2.16), stock marshal -0.27 (z -0.88), each the same
+sign in both halves; the free-for-alls level (z -0.51 and +0.17). Passes. knower
+gains most because it runs marshal's own decide and so is the bot that does see
+the step coming.
+
+**Against knower at Council** (duels, 60 seeds, random 13 and 18 at 6 ly/turn
+and 11 at 11): Council wins almost all of them either way (0.3% and 0.6% for
+marshal), so the reading is its turns to win: **+1.0 turns** with the switch
+(z +1.98; longer in 139 games, shorter in 94), +2.6 at 18 nodes (z +3.2).
+
+The person's habit is what it is for; every bot that reads marshal's decide
+reads the same thing, and the blind ones cost at most a point.
+
 ## What the board's human wins say (2026-09-30)
 
 The leaderboard holds human wins on maps the bot column could not win, and

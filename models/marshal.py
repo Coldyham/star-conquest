@@ -18,7 +18,9 @@ What it adds, and where:
   * A stagger's nearer wave keeps its budget reserved.
   * Retreat: ``_consolidate`` offers the doomed to each other first;
     ``_evacuate`` goes nearest first and never into a system also being
-    abandoned; a system at raw parity with ``_attacker_pileup`` holds.
+    abandoned; a system at raw parity with ``_attacker_pileup`` holds. A step
+    forward into a striker's system prices the relief it can send alongside
+    (``STEP_RELIEF``).
   * ``_required`` prices a target against a third player's inbound fleets and
     the relief its owner could move in (``_relief_capacity``/``RELIEF_AWARE``,
     ``_relief_in_flight``/``RELIEF_IN_FLIGHT``).
@@ -136,10 +138,11 @@ REMNANT_MAX_PLAYERS = 2         # ...while at most this many players are alive:
                                  # for the same system" in docs/design/marshal-pricing.md
 SPARE_TARGET = True             # Phase 3: a priced strike on a rival spends the
                                  # guard its source keeps against that same target
-STEP_RELIEF = 0.0               # _evacuate (a): a doomed garrison stepping into a
+STEP_RELIEF = 1.0               # _evacuate (a): a doomed garrison stepping into a
                                  # system held by a player striking it prices the
                                  # relief that player can launch this same turn,
-                                 # weighted by this; 0 = off (see _required)
+                                 # weighted by this; 0 = off. See "A doomed step
+                                 # the striker saw coming" in docs/design/marshal-flow.md
 
 
 # --------------------------------------------------------------------------- #
