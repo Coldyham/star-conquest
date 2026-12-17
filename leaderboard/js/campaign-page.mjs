@@ -374,15 +374,24 @@ function moveIcon(move) {
   }, [svg("title", {}, [document.createTextNode(label)]), svg("path", { d })]);
 }
 
+// A swirl in the same 16-unit line style, drawn before the word "warp".
+const WARP_SWIRL = "M6 8a2 2 0 0 1 4 0a4 4 0 0 1-8 0a6 6 0 0 1 12 0";
+
+/** The word "warp", marked with its swirl and sheen wherever a move mentions it. */
+const warpMark = () => el("span", { class: "warp" }, [
+  svg("svg", { class: "warp-icon", viewBox: "0 0 16 16", "aria-hidden": "true" }, [svg("path", { d: WARP_SWIRL })]),
+  "warp",
+]);
+
 /** One move as a sentence, its players in their colours and its node a link (to move `at`, if given). */
 function moveParts(move, { at = null } = {}) {
   const who = playerLink(move.taker);
   const where = nodeLink(move.nodeId, { at });
-  const by = move.warp ? " by warp" : "";
-  if (move.tie) return [who, " matched ", playerLink(move.from), " on ", where, `, passage through it${by}`];
+  const by = move.warp ? [" by ", warpMark()] : [];
+  if (move.tie) return [who, " matched ", playerLink(move.from), " on ", where, ", passage through it", ...by];
   if (move.fortify) return [who, " fortified ", where];
-  if (move.from) return [who, " took ", where, " from ", playerLink(move.from), by];
-  return [who, " claimed ", where, by];
+  if (move.from) return [who, " took ", where, " from ", playerLink(move.from), ...by];
+  return [who, " claimed ", where, ...by];
 }
 
 /** Names as links in their colours: "a", "a and b", "a, b and c". */
@@ -400,7 +409,7 @@ function scoreParts(move) {
     `, ${move.turns} turns · ${move.lost} lost`,
     move.was ? el("span", { class: "was", text: ` (was ${move.was.turns} · ${move.was.lost})` }) : null,
     ...(move.ended ? [", ending passage for ", ...nameList(move.ended)] : []),
-    ...(move.warpBack ? [" · warp back for ", ...nameList(move.warpBack)] : []),
+    ...(move.warpBack ? [" · ", warpMark(), " back for ", ...nameList(move.warpBack)] : []),
   ].filter(Boolean);
 }
 
