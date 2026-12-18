@@ -598,6 +598,42 @@ and 11 at 11): Council wins almost all of them either way (0.3% and 0.6% for
 marshal), so the reading is its turns to win: **+1.0 turns** with the switch
 (z +1.98; longer in 139 games, shorter in 94), +2.6 at 18 nodes (z +3.2).
 
+**Turns to win against the weak bots** (`tools/win_turns.py --bot marshal`,
+the default six cells against heuristic, rusherplus and thinker, every seat;
+the switch at 1.0 paired against 0.0 on a tree patched to it, 3,900 pairs a
+block). The worry was that a more careful step makes marshal slower. It does
+not:
+
+    block                  beats   z      Δwon     z     Δturns (both won)   z     phase split (turns)
+    screen, 7,000,000      49.9%  -0.3   -0.1pt  -1.0         +0.1%        +0.9   +0.3 / -0.1 / +0.1
+    fresh,  7,900,000      49.5%  -1.6   -0.2pt  -1.6         +0.1%        +0.9   -0.2 /  0.0 /  0.0
+
+No cell repeats across the blocks (the largest, 18:6:2 against thinker, +2.8%
+turns at z +1.9 on the fresh block only). The switch changes about one game in
+five (689 and 726 of 3,900), and as many get longer as shorter (310 / 311, 332 /
+329). Both blocks together: 7,144 wins against 7,159 of 7,800, -0.19 points,
+z -1.63 over 200 seeds.
+
+**Is the small loss to blind bots real? Yes, and small.** Confirmed on fresh
+seeds under a rule set before the run (pooled z at most -2, the same sign in
+both halves):
+
+- *Turns to win*, 800 seeds from 8,600,000 (31,200 pairs): 28,653 wins against
+  28,723, **-0.22 points, z -3.47** (halves -0.29 and -0.15, z -3.05 and
+  -1.79); beats 49.8% (z -2.1). Still no slower: Δturns -0.0% over the 28,483
+  pairs both won (z -0.1). Most of it is rusherplus (of the games the switch
+  turns, 37 won and 76 lost against it; 21 / 29 against heuristic, 112 / 135
+  against thinker), most of all 11:6:3 (-1.3 points, z -3.2).
+- *Duels against marshal at 0.0* (`tools/sweep.py`, the five cells above, 400
+  seeds from 8,700,000, 4,000 games): 49.2%, z -1.02 on games; by seed pair
+  **-0.8 points, z -2.24**, reproduced in both halves (-1.0, -0.6), all of it on
+  the 6 ly/turn cells (24 nodes -2.6, z -2.94; 12 and 3 ly/turn level). The
+  first duels' -1.3 (not reproduced) was this.
+
+So against a bot that cannot see the step coming the switch costs a fifth of a
+point against the weak bots and under a point against marshal, and never time.
+That is the price of the knower, actuary and person gains above.
+
 The person's habit is what it is for; every bot that reads marshal's decide
 reads the same thing, and the blind ones cost at most a point.
 
