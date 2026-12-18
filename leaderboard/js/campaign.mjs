@@ -37,7 +37,8 @@
 //   (`WARP`); the first such win posted that makes a move (a take, which
 //   spends an allowance move as any take does, or a tie that gives passage)
 //   uses it. A stamped win that makes no move leaves it unused, and one posted
-//   once the player can reach the node is an ordinary move.
+//   once the player can reach the node is an ordinary move. A player left with
+//   only their home (no field node, no passage) gets a used warp back.
 // - Anything else is still an ordinary leaderboard score. It just isn't a move.
 //
 // No DOM and no fetch, so tests/ and the game's endpoint
@@ -131,9 +132,11 @@ function inOrder(scores) {
  *           moves: captures, ties and fortifications in order, a tie being
  *             {..., from: the holder, tie: true}, a fortification {..., fortify: true};
  *             a take and a fortification carry the score they beat, `was: {turns, lost}`,
+ *             and the names whose passage they ended, `ended: [name]`, and whose
+ *             warp they gave back, `warpBack: [name]` (each only when there are any),
  *           lostAt: Map<"key|nodeId", ms>, spent: Map<playerKey, moves spent>,
- *           warps: Map<playerKey, {nodeId, at}> (each player's warp, once used;
- *             the move it made carries `warp: true`),
+ *           warps: Map<playerKey, {nodeId, at}> (each player's warp, once used and
+ *             not given back; the move it made carries `warp: true`),
  *           standings: [{key, name, fields, home}]}
  *
  * `onMove(move, holders, passage)` is called after each move (a capture, a
@@ -152,7 +155,7 @@ export function fold(graph, scores, { onMove = null } = {}) {
   let passage = new Map();      // nodeId -> Map<playerKey, {key, name, since}>
   const best = new Map();       // nodeId -> Map<playerKey, their best win posted with access>
   const spent = new Map();      // playerKey -> moves spent from the allowance
-  const warps = new Map();      // playerKey -> {nodeId, at}: the week's warp, once used
+  const warps = new Map();      // playerKey -> {nodeId, at}: the week's warp, once used and not given back
   const captures = [];
   const moves = [];
 
@@ -174,23 +177,43 @@ export function fold(graph, scores, { onMove = null } = {}) {
   };
   // Passage on `nodeId` after its holder or bar changed at `at`: everyone
   // whose best ties the holder's exactly; anyone it no longer covers lost it
-  // then. Returns who newly has it.
+  // then. Returns who newly has it, and who lost it (`ended`, their entries).
   const repass = (nodeId, at) => {
     const held = holders.get(nodeId);
     const before = passage.get(nodeId) || new Map();
     const after = new Map();
     const fresh = [];
+    const ended = [];
     for (const [key, score] of best.get(nodeId) || []) {
       if (key === held.key || compareScores(score, held) !== 0) continue;
       if (!before.has(key)) fresh.push(key);
       after.set(key, before.get(key) || { key, name: score.user_name, since: at });
     }
-    for (const key of before.keys()) if (!after.has(key) && key !== held.key) lostAt.set(`${key}|${nodeId}`, at);
+    for (const [key, was] of before) {
+      if (after.has(key) || key === held.key) continue;
+      lostAt.set(`${key}|${nodeId}`, at);
+      ended.push(was);
+    }
     // A new map rather than an edit, so weekHistory's frames can keep a shallow copy.
     passage = new Map(passage);
     if (after.size) passage.set(nodeId, after);
     else passage.delete(nodeId);
-    return fresh;
+    return { fresh, ended };
+  };
+  // A player whose warp is used and who is left with only their home (no
+  // field node, no passage) gets it back. `move` names who, if anyone, and
+  // the passage it ended, so the moves can say so.
+  const aftermath = (move, losers, ended) => {
+    if (ended.length) move.ended = ended.map((entry) => entry.name);
+    const back = [];
+    for (const { key, name } of losers) {
+      if (!warps.has(key) || (fields.get(key) || 0) > 0) continue;
+      if ([...passage.values()].some((through) => through.has(key))) continue;
+      warps.delete(key);
+      back.push(name);
+    }
+    if (back.length) move.warpBack = back;
+    return move;
   };
   const bump = (key, by, at) => {
     fields.set(key, (fields.get(key) || 0) + by);
@@ -221,11 +244,11 @@ export function fold(graph, scores, { onMove = null } = {}) {
       // the score attackers must beat, and it spends a move: with none left it is an ordinary score.
       if (compareScores(score, held) < 0 && spend(key, at)) {
         holders.set(nodeId, { ...entry, since: held.since });
-        repass(nodeId, at);
-        moves.push({
+        const { ended } = repass(nodeId, at);
+        moves.push(aftermath({
           nodeId, taker: score.user_name, from: null, turns: score.turns, lost: score.lost, at, fortify: true,
           was: { turns: held.turns, lost: held.lost },
-        });
+        }, ended, ended));
         onMove?.(moves.at(-1), holders, passage);
       }
       continue;
@@ -246,7 +269,7 @@ export function fold(graph, scores, { onMove = null } = {}) {
     if (held && compareScores(score, held) >= 0) {
       // A tie is a move when it gives passage the matcher didn't have.
       // Posting the same tie again, or a worse score, is not.
-      if (repass(nodeId, at).includes(key)) {
+      if (repass(nodeId, at).fresh.includes(key)) {
         if (warp) warps.set(key, { nodeId, at });
         moves.push({ nodeId, taker: score.user_name, from: held.name, turns: score.turns, lost: score.lost, at, tie: true, ...warped });
         onMove?.(moves.at(-1), holders, passage);
@@ -264,10 +287,11 @@ export function fold(graph, scores, { onMove = null } = {}) {
       bump(held.key, -1, at);
       lostAt.set(`${held.key}|${nodeId}`, at);
     }
-    repass(nodeId, at);
+    const { ended } = repass(nodeId, at);
     captures.push({ nodeId, taker: score.user_name, from: held ? held.name : null, turns: score.turns, lost: score.lost, at, ...warped });
     // A take keeps the score it beat, for the page's moves.
     if (held) captures.at(-1).was = { turns: held.turns, lost: held.lost };
+    aftermath(captures.at(-1), held ? [held, ...ended] : ended, ended);
     moves.push(captures.at(-1));
     onMove?.(captures.at(-1), holders, passage);
   }

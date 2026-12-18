@@ -1248,6 +1248,17 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
 .campaign-page a.node-link { color: var(--ink); text-decoration: underline dotted; text-underline-offset: 0.2em; }
 .tally-figs .node-link { color: inherit; }
 .campaign-moves .was, .replay-caption .was { color: var(--dim); }
+/* "warp" in a move or the replay caption: a cyan swirl, then the word in a
+ * cyan-to-magenta sheen. */
+.campaign-page .warp {
+  white-space: nowrap; font-weight: bold; color: var(--cyan);
+  background: linear-gradient(90deg, var(--cyan), var(--magenta));
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+}
+.warp-icon {
+  display: inline-block; width: 0.95em; height: 0.95em; margin-right: 0.15em; vertical-align: -0.12em;
+  fill: none; stroke: var(--cyan); stroke-width: 1.6; stroke-linecap: round;
+}
 .feed-more { display: none; margin: 0.75rem 0 0; align-self: flex-start; }
 
 /* One column on a phone. From 56rem the territory chart and the moves take a
