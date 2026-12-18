@@ -22,8 +22,8 @@ LaneTag = tuple[str, int, int]
 # What a press can change that a pinch must be able to put back: the selection
 # and the popup, and the orders and rules a tap can create.
 PRESS_FIELDS = ("mode", "selected", "dest", "chosen", "sel_order", "sel_forward",
-                "forward_armed", "forward_replaced", "editing_existing", "popup_pos",
-                "route_sel", "route_dest", "lore_sid", "odds_open")
+                "forward_armed", "forward_replaced", "forward_reversed", "editing_existing",
+                "popup_pos", "route_sel", "route_dest", "lore_sid", "odds_open")
 
 
 def press_snapshot(ui: Ui) -> tuple:

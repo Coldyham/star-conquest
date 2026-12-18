@@ -705,6 +705,14 @@ systems afterwards is almost always a one-shot send, not another lane of it. A r
 player set up *then*; a new lane on a later turn almost always means "send here
 now", so it replaces the whole rule with that lane at 100% and hold 0. The old
 rule is kept aside (`Ui.forward_replaced`) so Cancel or the Send tab puts it back.
+The same test makes a lane one-way: arming a → b takes b → a out of b's rule
+(its share to b's other lanes, the rule gone with its last lane) unless b's rule
+was set up this turn too (`Ui._drop_reverse`). Two systems feeding each other only
+bounce ships along the lane, so a lane the other way from an earlier turn is
+almost always the old direction of a front that has moved; armed both ways in one
+turn it is what the player built (baiting a planner with ships shuttled between
+two front systems), and is kept. b's rule is kept aside (`Ui.forward_reversed`),
+with its place among the rules, so Cancel or the Send tab puts it back exactly.
 A system whose rule was set up this turn also opens the popup on the Forward tab
 (`Ui.opens_on_forward`), as an empty one does: the next lane is most likely
 another split of it.

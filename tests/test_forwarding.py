@@ -167,6 +167,40 @@ def test_cancelling_a_second_lane_keeps_the_replacing_first():
     assert ui.auto_forward[0].shares == {2: 100}
 
 
+def test_a_lane_takes_out_an_older_lane_the_other_way():
+    state, ui = _hub(), _ui()
+    ui.auto_forward[1] = ForwardRule({0: 100}, 0)
+    ui.auto_forward[0] = ForwardRule({1: 50, 2: 50}, 3)  # both from an earlier turn
+    _forward(state, ui, 1, 0)  # 0's lane back to 1 goes, its share to the other
+    assert ui.auto_forward[0] == ForwardRule({2: 100}, 3)
+    ui.close_send()
+    _forward(state, ui, 2, 0)  # and a rule that was only that lane goes with it
+    assert 0 not in ui.auto_forward
+
+
+def test_cancelling_a_lane_puts_back_the_lane_the_other_way():
+    state, ui = _hub(), _ui()
+    ui.auto_forward[0] = ForwardRule({1: 100}, 2)
+    ui.auto_forward[3] = ForwardRule({0: 100}, 0)
+    _forward(state, ui, 1, 0)
+    assert list(ui.auto_forward) == [3, 1]
+    ui.cancel_send()
+    assert list(ui.auto_forward) == [0, 3]  # in its old place, so orders keep their order
+    assert ui.auto_forward[0] == ForwardRule({1: 100}, 2)
+    _forward(state, ui, 1, 0)
+    ui.set_forward_mode(state, False)  # the Send tab puts it back too
+    assert ui.auto_forward[0] == ForwardRule({1: 100}, 2)
+
+
+def test_a_lane_set_up_this_turn_keeps_its_reverse():
+    state, ui = _hub(), _ui()
+    _forward(state, ui, 1, 0)
+    ui.close_send()
+    _forward(state, ui, 0, 1)  # both ways in one turn: what the player built
+    ui.close_send()
+    assert ui.auto_forward[1].shares == {0: 100} and ui.auto_forward[0].shares == {1: 100}
+
+
 def test_a_rule_set_up_this_turn_opens_the_popup_on_forward():
     state, ui = _hub(), _ui()
     assert not ui.opens_on_forward(state, 0)

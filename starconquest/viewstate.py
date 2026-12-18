@@ -144,6 +144,9 @@ class Ui:
     # The rule a fresh compose replaced, kept so Cancel or the Send tab can put
     # it back as it was: (source, rule). None when nothing was replaced.
     forward_replaced: tuple[int, ForwardRule] | None = None
+    # The rule a fresh lane a->b took its reverse lane b->a out of, kept the same
+    # way: (b, b's rule as it was, b's place among the rules). None when none.
+    forward_reversed: tuple[int, ForwardRule, int] | None = None
     # Route mode (see ROUTING above) has two sub-modes, both of which end in one
     # `route_plan` the player confirms. They differ only in how `model.flow_field`
     # is seeded, so everything downstream of the plan is shared.
@@ -1002,6 +1005,7 @@ class Ui:
         self.mode = CHOOSING
         self.forward_armed = False
         self.forward_replaced = None  # a replace by an earlier compose is committed
+        self.forward_reversed = None
         self.editing_existing = False  # this popup created its own subject
         self.chosen = max(0, avail)
         self.popup_pos = None  # fresh target -> auto-place the popup
@@ -1149,9 +1153,11 @@ class Ui:
 
         Arming onto a rule set up this turn adds the lane with `model.shares_with`
         (a second makes it 50/50); arming onto one from an earlier turn replaces it
-        with this lane alone at 100%, hold 0, keeping the old rule aside. Disarming
-        undoes either — `model.shares_without`, or the old rule put back — so trying
-        the Forward tab and leaving it leaves the system as it was."""
+        with this lane alone at 100%, hold 0, keeping the old rule aside. A lane runs
+        one way: arming a -> b takes b -> a out of b's rule unless that was set up
+        this turn too (`_drop_reverse`). Disarming undoes all of it —
+        `model.shares_without`, or the old rules put back — so trying the Forward
+        tab and leaving it leaves the map as it was."""
         if self.mode != CHOOSING or self.selected is None or self.dest is None:
             return
         self.forward_armed = not self.forward_armed
@@ -1167,6 +1173,7 @@ class Ui:
             else:
                 rule = self.auto_forward.setdefault(sid, ForwardRule())
                 rule.shares = model.shares_with(rule.shares, self.dest)
+            self._drop_reverse(state, sid, self.dest)
             self.forward_set_on[sid] = state.turn
         else:
             self._unarm_lane(sid, self.dest)
@@ -1200,9 +1207,34 @@ class Ui:
             for dest in [d for d in self.auto_forward[sid].shares if self.lane_is_hostile(state, d)]:
                 self._drop_lane(sid, dest)
 
+    def _drop_reverse(self, state: GameState, sid: int, dest: int) -> None:
+        """Take the lane ``dest`` -> ``sid`` out of ``dest``'s rule, as ``sid`` ->
+        ``dest`` is armed, keeping the rule aside for `_unarm_lane`. A rule set up
+        this turn keeps it: two lanes armed both ways in one turn are what the
+        player built, as a split is."""
+        rule = self.auto_forward.get(dest)
+        if rule is None or sid not in rule.shares or self.forwarded_this_turn(state, dest):
+            return
+        place = list(self.auto_forward).index(dest)
+        self.forward_reversed = (dest, ForwardRule(dict(rule.shares), rule.hold, rule.smart), place)
+        self._drop_lane(dest, sid)
+
+    def _restore_reverse(self, dest: int) -> None:
+        """Put back the rule `_drop_reverse` took a lane out of, in its old place."""
+        if self.forward_reversed is None or self.forward_reversed[0] != dest:
+            return
+        _, rule, place = self.forward_reversed
+        self.forward_reversed = None
+        rules = [(s, r) for s, r in self.auto_forward.items() if s != dest]
+        rules.insert(place, (dest, rule))
+        self.auto_forward.clear()
+        self.auto_forward.update(rules)
+
     def _unarm_lane(self, sid: int, dest: int) -> None:
         """Undo arming the composed lane: put back a rule it replaced, else take
-        the lane back out of the rule it joined."""
+        the lane back out of the rule it joined; and put back a reverse lane it
+        took out."""
+        self._restore_reverse(dest)
         if self.forward_replaced is not None and self.forward_replaced[0] == sid:
             self.auto_forward[sid] = self.forward_replaced[1]
             self.forward_set_on.pop(sid, None)  # the old rule predates this turn
@@ -1247,6 +1279,7 @@ class Ui:
         self.sel_order = None
         self.forward_armed = False
         self.forward_replaced = None
+        self.forward_reversed = None
         self.dest = None
         self.chosen = 0
         self.popup_pos = None
@@ -1696,6 +1729,7 @@ class Ui:
         self.sel_order = None
         self.forward_armed = False
         self.forward_replaced = None
+        self.forward_reversed = None
         self.editing_existing = False
         self.popup_pos = None
 
