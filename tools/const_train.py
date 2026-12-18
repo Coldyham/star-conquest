@@ -25,6 +25,9 @@ values with sigma 1, one scale step per constant.
 constants before the 2026-10-17 ship, and random genomes one sigma from stock,
 and reports seconds per game and the paired standard error per arm.
 
+``--confirm RUN --fixed NAME=V,...`` confirms a candidate written by hand
+instead of a run's: any of marshal's module constants, the rest at stock.
+
 Each run lives in ``results/const/<run>/``: ``es.pkl`` (resumable),
 ``log.jsonl`` (one line per generation) and ``games/`` (one line per game). Every
 mode appends each game to its file as it finishes and, rerun, plays only the
@@ -88,6 +91,7 @@ PRE_1017 = {"FEED": 1.0, "FEED_MAX_TURNS": 2, "RELIEF_AWARE": 0.5, "POUR_GUARD":
 
 _cand = None
 _stock: dict[str, float] = {}
+_defaults: dict[str, object] = {}   # every module constant of the candidate, as imported
 
 
 def _load(alias: str):
@@ -126,6 +130,7 @@ def _worker_setup() -> None:
     ai.set_budget_scale(sweep.BUDGET_SCALE)
     _stock.update(stock_values())
     _cand = _load("sc_const_cand")
+    _defaults.update({k: v for k, v in vars(_cand).items() if k.isupper()})
     ai.register(CAND, _cand.decide)
 
 
@@ -133,11 +138,14 @@ def play(consts: dict, cell_spec: str, seed: int, opp: str, cand_seat: int, cap:
     """One game: the candidate's score in [0, 1], the turns played, and seconds.
 
     ``opp`` names the other seats in order, joined by ``+`` for a free-for-all
-    (``knower+actuary`` is a three-seat game). A duel at the turn cap scores
+    (``knower+actuary`` is a three-seat game). A seat may name its stop, ``knower:3``. A duel at the turn cap scores
     ``TIMEOUT_LEAD`` for the side ahead; a free-for-all scores only a win.
     """
     _worker_setup()
-    for name, value in _stock.items():
+    unknown = set(consts) - set(_defaults)
+    if unknown:
+        raise KeyError(f"not a constant of {BOT}: {', '.join(sorted(unknown))}")
+    for name, value in _defaults.items():
         setattr(_cand, name, consts.get(name, value))
     t0 = time.perf_counter()
     cell = sweep.parse_cell(cell_spec)
@@ -149,9 +157,10 @@ def play(consts: dict, cell_spec: str, seed: int, opp: str, cand_seat: int, cap:
         if p.is_neutral:
             continue
         p.is_human = False
-        strategy = CAND if pid == cand_seat else next(rest)
+        strategy, _, stop = (CAND if pid == cand_seat else next(rest)).partition(":")
         p.ai_strategy = strategy
-        p.ai_params = replace(p.ai_params, aux=OPP_AUX.get(strategy, p.ai_params.aux))
+        aux = float(stop) if stop else OPP_AUX.get(strategy, p.ai_params.aux)
+        p.ai_params = replace(p.ai_params, aux=aux)
     while state.winner is None and state.turn < cap:
         engine.end_turn(state, decide=ai.decide)
     if state.winner is not None:
@@ -317,18 +326,48 @@ def _z(d):
     return 100 * m, 100 * se, (m / se if se else 0.0)
 
 
+def _fixed(spec: str) -> dict[str, object]:
+    """``NAME=V,...`` as constants, each checked to be one of the bot's."""
+    known = {k for k in vars(_load("sc_const_stock")) if k.isupper()}
+    out: dict[str, object] = {}
+    for part in spec.split(","):
+        name, _, raw = part.partition("=")
+        name = name.strip()
+        if name not in known:
+            sys.exit(f"--fixed: {name!r} is not a constant of {BOT}")
+        raw = raw.strip()
+        if raw in ("True", "False"):
+            out[name] = raw == "True"
+        else:
+            try:
+                out[name] = int(raw)
+            except ValueError:
+                out[name] = float(raw)
+    return out
+
+
 def confirm(args) -> None:
     """Pre-register the run's candidate (the mean of its last ``--tail``
-    generations' means, to two places) and play it against stock on fresh seeds."""
+    generations' means, to two places, or ``--fixed``) and play it against
+    stock on fresh seeds."""
     folder = RESULTS / args.confirm
-    rows = [json.loads(x) for x in (folder / "log.jsonl").read_text().splitlines() if x.strip()]
-    tail = rows[-args.tail:]
-    cand = {n: round(sum(r["mean"][n] for r in tail) / len(tail), 2) for n in NAMES}
     stock = stock_values()
-    cand.update({n: stock[n] for n in args.revert})
+    if args.fixed:
+        if args.revert:
+            sys.exit("--revert has nothing to revert with --fixed")
+        cand = _fixed(args.fixed)
+        source = "fixed"
+        folder.mkdir(parents=True, exist_ok=True)
+    else:
+        rows = [json.loads(x) for x in (folder / "log.jsonl").read_text().splitlines()
+                if x.strip()]
+        tail = rows[-args.tail:]
+        cand = {n: round(sum(r["mean"][n] for r in tail) / len(tail), 2) for n in NAMES}
+        cand.update({n: stock[n] for n in args.revert})
+        source = f"{args.confirm} gens {tail[0]['gen']}..{tail[-1]['gen']}"
     base0 = args.seed_base
     field_specs = tuple((c, o, b - CONFIRM_SEED + base0, n) for c, o, b, n in CONFIRM_FIELDS)
-    plan = {"candidate": cand, "from": f"{args.confirm} gens {tail[0]['gen']}..{tail[-1]['gen']}",
+    plan = {"candidate": cand, "from": source,
             "duel_cells": CONFIRM_DUELS, "duel_seeds": [base0, args.confirm_seeds],
             "opponents": OPPONENTS, "weights": WEIGHTS, "fields": field_specs,
             "cap": args.cap, "rule": CONFIRM_RULE}
@@ -514,6 +553,8 @@ def main() -> None:
                     help="with --confirm: the first duel seed; the fields' blocks move with it")
     ap.add_argument("--revert", nargs="*", default=[], metavar="NAME",
                     help="with --confirm: put these constants of the candidate back to stock")
+    ap.add_argument("--fixed", metavar="NAME=V,...",
+                    help="with --confirm: confirm these constants rather than RUN's search")
     ap.add_argument("--label", default="",
                     help="with --confirm: name this plan and its results (confirm_plan_LABEL.json)")
     args = ap.parse_args()

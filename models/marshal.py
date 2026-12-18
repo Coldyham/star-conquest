@@ -1,169 +1,33 @@
 """marshal — thinker's planner, but it commits.
 
-A non-oracle bot: it sees exactly what thinker sees, fleets already on a lane and
-never this turn's launches. The four phases and the helpers below ``_richness``
-are knower's blind planner (``_plan(state, pid, None)``), which measures 80%-20%
-over thinker; the oracle, the rollout search and the ``Posture`` threading are all
-gone. ``Posture`` existed because knower predicts *itself* and patching globals
-would corrupt its own self-model — marshal predicts nobody, so plain module
-constants are safe.
+A non-oracle bot: it sees what thinker sees, fleets already on a lane and never
+this turn's launches. Forked from knower's blind planner (``_plan(state, pid,
+None)`` in ``models/knower.py``) without the oracle, the rollout search or
+``Posture``.
 
-What it changes, in descending order of measured value:
+What it adds, and where:
 
-  * **It commits its surplus.** Combat is Lanchester's square law, so the ships an
-    attack consumes are ``A - sqrt(A^2 - B^2)``, which *decreases* in ``A``.
-    Phase 3 still strikes at exactly thinker's price — raising the bar is what
-    thinker's own sweep and knower's pile-up pricing both proved wrong — and
-    Phase 3b then pours whatever is left into a strike already going in, instead
-    of parking it at a frontier system.
-
-  * **It won't be the wall between two rivals.** ``_wedge`` discounts a target by
-    how many rivals *past the first* it borders: taking it replaces a border they
-    were contesting with two borders they contest with you. Gated on the size of
-    the field (``WEDGE_MIN_PLAYERS``), where the payoff is sharply non-monotonic.
-
-  * **A stagger's nearer wave is reserved.** Phase 3 launches the far sources of a
-    pincer and relies on the nearer ones firing next turn; reserving their budget
-    stops a later, poorer target — or Phase 3b — spending it first.
-
-  * **A retreat is a move, not a shrug.** Three fixes in one place, worth 52.0%
-    and 51.7% (z = +3.34, +3.21) against the bot without them. ``_evacuate`` ranked
-    refuges by garrison size alone, so a doomed garrison could be posted down a
-    six-turn lane to the biggest stack we own while a refuge one turn away went
-    unused; it now goes to the nearest one first. And nothing in the doomed
-    branch knew which *other* systems were being abandoned this turn — for each
-    of two doomed neighbours the biggest friendly garrison is the other one, so
-    the pair traded garrisons down the lane between them and both systems fell to
-    fleets that were already on their way. ``_consolidate`` offers the doomed to
-    each other first, since a garrison too small to save its own system is often
-    exactly what the one next door is short of and is lost where it stands
-    either way, and whatever is still being abandoned is passed to ``_evacuate`` as
-    a place not to retreat into.
-
-  * **It prices a target against whoever will be holding it.** ``_required`` reads
-    the fleets a *third* player already has on the lane, not just the owner's own
-    reinforcements, so a system its owner has evacuated ahead of an incoming stack
-    is not mistaken for a free one. Structurally inert in a duel. A bloc landing
-    on the same turn as us is priced as one we fight ourselves, since the
-    garrison fights last: correct, rare, and a measured null.
-
-  * **A doomed system isn't always doomed.** Re-tuned for production landing
-    before combat and a multi-owner pile-up folding attackers against each other
-    before the garrison: a turn's arrivals are folded by owner
-    (``_attacker_pileup``) instead of summed, and a system that can't clear the
-    safe margin but still matches its attackers at raw parity holds rather than
-    flees — a certain loss beats nothing next to a fight no worse than even.
-    Worth 52.0% (z = +2.31, pooled duels) against the bot without it, and a much
-    wider gap once a third owner is actually on the board to fold against.
-
-  * **A finished strike stops attracting reinforcements — for a neutral.**
-    Phase 3b used to keep pouring a source's whole remaining budget into any
-    ``struck`` target, even one already fully covered by a wave sent turns ago
-    and still travelling — a lone neutral several hops down an empty branch
-    could be re-flooded every turn until that wave landed. Gated on there being
-    a genuine gap (``shortfall > 0``) left beyond what is already inbound. The
-    same bookkeeping lets a frontier system whose only neighbours are
-    now-settled neutrals stop holding a reserve nothing can ever threaten, so
-    its surplus leapfrogs to a real front instead of idling. Deliberately
-    scoped to neutral targets only: gating a *rival*-held target the same way
-    measured a real regression at high ``DEFENDER_ADVANTAGE`` (down to 45.1%,
-    z = -2.91) — ``_enemy_margin`` prices a rival attack with no jitter cushion
-    of its own, and the old bug was accidentally supplying that cushion for
-    free on the (rarer, but advantage-correlated) fights that don't end in a
-    flee. A neutral has no such gap; ``_neutral_margin`` prices its jitter
-    honestly already. Small in a duel once correctly scoped (an honest ~50%
-    null); a real, repeatable gap in melees, where dead-end branches are more
-    common and the freed surplus has somewhere real to go (220 vs 179 in one
-    4-player cell). A rival siege is gated too once its strike is
-    ``RIVAL_REFLOOD_MIN_TURNS`` (5) turns out — a long-lane regime the
-    advantage regression never reached: 55.2% over the bot without it
-    (z = +4.05, three slow cells), structurally inert at the default speed.
-
-  * **Phase 4 does not flow surplus into a system Phase 2 is giving up this
-    same turn.** ``live_frontier``/``_flow_to_front`` used to seed and route
-    through the full ``doomed - saved`` set built at Phase 1/2, so a rear
-    system's surplus and a doomed garrison's retreat routinely crossed in
-    flight and the surplus landed on the enemy a turn or two later — 38
-    ships/player/game at 24 nodes / 6 ly-per-turn. ``giving_up`` is now
-    subtracted from both ``live_frontier`` and the ``owned`` set the BFS
-    routes through. Worth 60.6% pooled (z = 14.01, REPRODUCED) in combination
-    with the next two fixes — see "A non-oracle successor to marshal" below.
-
-  * **A visible strike is priced against the relief that could reach the
-    garrison.** ``_required`` priced a target against its own garrison, its
-    owner's in-flight reinforcements and its production over the flight, but
-    never against a calm neighbour the owner could still move in during the
-    turns the strike is visible — 81-84% of marshal's lost full-price strikes
-    met a garrison grown since launch. ``_relief_capacity`` sums the garrisons
-    of the target owner's systems that could reach it inside the strike's
-    visibility window (``dist - 1`` turns; a 1-turn strike is never visible at
-    all), weighted by ``RELIEF_AWARE`` against a rival target only, and
-    ``_relief_in_flight`` adds the owner's fleets landing next door that could
-    turn round and land first, weighted by ``RELIEF_IN_FLIGHT``. Board
-    facts only — never a rival's decision rule — so the bot still commits to
-    a strict non-oracle contract.
-
-  * **A guard across a 1-turn lane is a sunk cost, not a deterrent.**
-    ``_max_adjacent_enemy`` sized the frontier guard off the largest adjacent
-    rival garrison regardless of lane length, but a 1-turn strike lands the
-    turn it launches — the garrison it is sized against never sees it coming,
-    so the guard it funds cannot change the outcome. 73% of garrisons that
-    died to a 1-turn strike were at or under their own guard. A rival reachable
-    in exactly one turn is now weighted by ``FAST_GUARD_WEIGHT``; bit-identical
-    to the unweighted figure wherever no adjacent lane is 1 turn.
-
-  * **The surplus leaves the door shut behind it, on a long lane.** In about a
-    fifth of marshal's strikes on a rival, the target's owner launches out of
-    that target into our source on the same turn — neither sees the other's
-    orders — and both systems change hands. Phase 3b now pours surplus only
-    down to what the source needs to hold against the target's whole garrison
-    stepping in (``DENY_SWAP``), and only across a lane of at least
-    ``DENY_SWAP_MIN_TURNS``: 57% at 3 ly/turn, an honest null at the default
-    speed, bit-identical at 12. Capping Phase 3's priced strike as well reads
-    33% — see "Denying the swap" in `docs/design/marshal-flow.md`.
-
-  * **It feeds what it has just taken, on a board of short lanes.** Phase 4
-    used to flow the rear's surplus to whichever front was nearest; a front
-    short of the largest rival stack beside it now gets it first, and a front
-    with leftover budget tops up a short neighbour (``FEED``, ``FEED_FRONT``).
-    That is what the people who beat marshal on the leaderboard do, and it is
-    worth 54.0% (z = +4.04, REPRODUCED) where the median lane is two turns or
-    less. At ``FEED`` 3 or more nearly every front facing a rival counts as short, so
-    the rear feeds those alone, and it now runs on every board
-    (``FEED_MAX_TURNS`` 0): level with a three-turn cap against the roster, and
-    sooner against the weak bots. See "What the board's human wins say" in
-    `docs/design/marshal-flow.md`.
-
-  * **The pour leaves more at home than the strike does.** The guard is the
-    floor for every phase that spends, but Phase 3b's surplus pour is what
-    thins a front, so it stops at ``POUR_GUARD`` of the same rival stack, above
-    the guard the priced strike stops at. Re-tuned together with ``FEED``,
-    ``FEED_MAX_TURNS`` and ``RELIEF_AWARE`` against marshal, knower and actuary
-    at once (2026-10-17): +4.7 points over the bot before it (z = +15.1;
-    +2.9, +3.8 and +6.8 against each), and ahead in three- and four-seat
-    free-for-alls. See "Screening against the roster" in
-    `docs/design/marshal-joint.md`.
-
-  * **Nine constants are tuned jointly, by CMA-ES against the roster.**
-    ``tools/const_train.py`` searched twelve of them against marshal, knower
-    and actuary at once; the nine that carry the gain shipped (2026-10-20):
-    +5.5 points over the bot before it (z = +13.1; +3.9, +1.7 and +9.8
-    against each), and ahead in three- and four-seat free-for-alls. Most of it
-    is a pickier price on neutrals (``NEUTRAL_MARGIN``), more weight on relief
-    already in flight (``RELIEF_IN_FLIGHT``) and no defend pad. See
-    `docs/design/marshal-cma.md`.
-
-  * **A strike on a stack spends the guard kept against it.** The guard is a
-    share of the largest rival stack next door, and that stack is usually the
-    one being struck: held back from the strike on itself, by every source that
-    borders it, it deadlocked a front at any income ratio short of about 1.55.
-    ``SPARE_TARGET`` lets a priced strike on a rival spend the part of the guard
-    that only the target called for, and keeps the guard against every other
-    stack. Against heuristic, rusherplus and thinker it ends two thirds of the
-    games marshal left unfinished at turn 600; against stock marshal and knower
-    it gains, and against actuary it is level, where dropping the guard outright
-    loses 8.2 points. See "marshal: sparing the target and feeding on every
-    board" in `docs/design/win-turns.md`.
+  * Phase 3b pours surplus into a strike already going in, down to
+    ``POUR_GUARD`` and, across a long lane, ``DENY_SWAP``. A finished strike
+    stops drawing surplus: for a neutral always, for a rival only past
+    ``RIVAL_REFLOOD_MIN_TURNS`` (deliberately; see marshal-flow.md). A priced
+    strike on a rival may spend the guard only its target called for
+    (``SPARE_TARGET``).
+  * ``_wedge`` discounts a target that would make it the wall between two
+    rivals (``WEDGE_MIN_PLAYERS``).
+  * A stagger's nearer wave keeps its budget reserved.
+  * Retreat: ``_consolidate`` offers the doomed to each other first;
+    ``_evacuate`` goes nearest first and never into a system also being
+    abandoned; a system at raw parity with ``_attacker_pileup`` holds. A step
+    forward into a striker's system prices the relief it can send alongside
+    (``STEP_RELIEF``).
+  * ``_required`` prices a target against a third player's inbound fleets and
+    the relief its owner could move in (``_relief_capacity``/``RELIEF_AWARE``,
+    ``_relief_in_flight``/``RELIEF_IN_FLIGHT``).
+  * The frontier guard weights a rival one turn away by ``FAST_GUARD_WEIGHT``.
+  * Phase 4 never flows surplus into a system given up this turn
+    (``giving_up``) and feeds short fronts first (``FEED``, ``FEED_FRONT``).
+  * Nine constants are tuned jointly by CMA-ES (``tools/const_train.py``).
 
 Contract: ``decide(state, pid) -> list[Order]``. Reads state, never mutates it,
 and draws nothing from ``state.rng`` — every tie-break is deterministic. There is
@@ -171,27 +35,11 @@ no module state at all; never add any, because knower calls this function dozens
 of times per real turn on fictional boards (``_predict_seat``, ``_rollout_decide``)
 and would poison it.
 
-**Everything measured about this bot lives in `docs/design/marshal.md`,
-`marshal-pricing.md`, `marshal-flow.md` and `marshal-joint.md`** (the first says
-which holds what): where it stands
-against the roster, the guard and margin sweeps, why the attack margin no longer
-carries a jitter premium (garrisons evacuate rather than fight, so it was paid on
-a fight that mostly never happens), the ideas that were built, measured and then
-deleted, why its empty interior is the retreat rule rather than a hole in the
-guard, why — under "Two doomed neighbours" — the retreat rule leads on distance
-and the doomed are offered to each other before anyone else, and — under "Racing a third player for the same system" —
-why the third-party reprice stops at rival-held targets and is deliberately not
-applied to neutral ones. **"A non-oracle successor to marshal"** covers the three
-most recent additions — the abandoned-flow fix, relief-aware pricing and the
-fast-guard weight — including the leave-one-out measurement confirming each
-contributes to the combination rather than one carrying the other two, and the
-cross-opponent checks against knower and thinker that ruled out relief-aware
-pricing making the bot too cautious. Don't re-add one of those, or
-re-tune a constant below, without a measurement — and read the note there on
-paired null cells before running one, because the older tables were measured
-against a null that drifted between 43% and 52%.
-
-Forked from ``models/knower.py``.
+Why each piece is here, what it measured, and what was built and dropped:
+``docs/design/marshal.md``, which says which of ``marshal-pricing.md``,
+``marshal-flow.md``, ``marshal-joint.md`` and ``marshal-cma.md`` holds what.
+Don't re-add a dropped idea or re-tune a constant without a measurement, and
+read its note on paired null cells first.
 """
 
 from __future__ import annotations
@@ -290,6 +138,11 @@ REMNANT_MAX_PLAYERS = 2         # ...while at most this many players are alive:
                                  # for the same system" in docs/design/marshal-pricing.md
 SPARE_TARGET = True             # Phase 3: a priced strike on a rival spends the
                                  # guard its source keeps against that same target
+STEP_RELIEF = 1.0               # _evacuate (a): a doomed garrison stepping into a
+                                 # system held by a player striking it prices the
+                                 # relief that player can launch this same turn,
+                                 # weighted by this; 0 = off. See "A doomed step
+                                 # the striker saw coming" in docs/design/marshal-flow.md
 
 
 # --------------------------------------------------------------------------- #
@@ -590,7 +443,7 @@ def _relief_in_flight(state, target, warning: int) -> int:
     return total
 
 
-def _required(state, pid, target, dist: int) -> int:
+def _required(state, pid, target, dist: int, foreseen: float = 0.0) -> int:
     """Ships needed to be *sure* of taking ``target`` when arriving in ``dist`` turns.
 
     Priced against whoever is standing there *when we land*, which is not always
@@ -647,6 +500,12 @@ def _required(state, pid, target, dist: int) -> int:
     Shipped for correctness at a measured null, since it changes about one price
     in a thousand. See "The attack side of the pile-up" in
     `docs/design/marshal-pricing.md`.
+
+    ``foreseen`` is for a strike the target's owner knows is coming before it
+    is on the lane: a doomed garrison stepping into the system of a player
+    striking it. That player can launch relief the same turn we do, so relief
+    counts over the whole ``dist`` window, not ``dist - 1``, weighted by
+    ``foreseen`` where that is more than the usual weights.
     """
     ships = target.ships
     if target.owner_id == 0:  # static neutral garrison — no production, no reinforcement
@@ -656,10 +515,14 @@ def _required(state, pid, target, dist: int) -> int:
         return static
     defence = (ships + _inbound(state, target.id, target.owner_id, dist)
                + _production_by(target, dist))
-    if RELIEF_AWARE > 0:
-        defence += math.ceil(RELIEF_AWARE * _relief_capacity(state, target, dist - 1))
-    if RELIEF_IN_FLIGHT > 0:
-        defence += math.ceil(RELIEF_IN_FLIGHT * _relief_in_flight(state, target, dist - 1))
+    relief = RELIEF_AWARE * _relief_capacity(state, target, dist - 1)
+    if foreseen > 0:
+        relief = max(relief, foreseen * _relief_capacity(state, target, dist))
+    if relief > 0:
+        defence += math.ceil(relief)
+    in_flight = max(RELIEF_IN_FLIGHT, foreseen)
+    if in_flight > 0:
+        defence += math.ceil(in_flight * _relief_in_flight(state, target, dist - 1))
     by_turn: dict[int, list[int]] = defaultdict(list)
     for turn, _owner, incoming in _rival_waves(state, pid, target.id, dist):
         by_turn[turn].append(incoming)
@@ -871,12 +734,17 @@ def _evacuate(state, pid, s, max_prod: int, abandoned=frozenset(), risk_ok: bool
         return None
 
     # (a) Step forward into the richest system we can still take with what's here.
+    #     A player striking ``s`` knows this garrison moves now (``STEP_RELIEF``).
+    strikers = ({f.owner_id for f in state.fleets
+                 if f.dest_id == s.id and f.owner_id != pid}
+                if STEP_RELIEF > 0 else set())
     caps = []
     for n in s.neighbors:
         o = sysmap[n]
         if o.owner_id != pid:
             dist = state.travel_turns(s.id, n) or 1
-            if ships >= _required(state, pid, o, dist):
+            foreseen = STEP_RELIEF if o.owner_id in strikers else 0.0
+            if ships >= _required(state, pid, o, dist, foreseen):
                 caps.append((_richness(state, pid, o, max_prod), -o.ships, n))
     if caps:
         caps.sort(reverse=True)

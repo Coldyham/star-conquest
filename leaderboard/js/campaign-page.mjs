@@ -388,7 +388,7 @@ function moveParts(move, { at = null } = {}) {
   const who = playerLink(move.taker);
   const where = nodeLink(move.nodeId, { at });
   const by = move.warp ? [" by ", warpMark()] : [];
-  if (move.tie) return [who, " matched ", playerLink(move.from), " on ", where, ", passage through it", ...by];
+  if (move.tie) return [who, " matched ", playerLink(move.from), " on ", where, ...by];
   if (move.fortify) return [who, " fortified ", where];
   if (move.from) return [who, " took ", where, " from ", playerLink(move.from), ...by];
   return [who, " claimed ", where, ...by];

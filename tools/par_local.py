@@ -64,9 +64,11 @@ class Trace:
 
     def first_change(self, by_turn: dict) -> int:
         """The first turn whose launches differ from this trace's (the number of boards it holds
-        when none of them does)."""
+        when none of them does). A launch before turn 0 is never played, so it changes nothing."""
         played = len(self.boards) - 1
         for t in sorted(set(self.by_turn) | set(by_turn)):
+            if t < 0:
+                continue
             if t >= played:
                 break
             if self.by_turn.get(t) != by_turn.get(t):

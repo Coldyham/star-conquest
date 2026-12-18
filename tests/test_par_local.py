@@ -43,3 +43,17 @@ def test_a_plan_played_on_from_a_trace_scores_as_one_played_whole():
         if rng.random() < 0.5:   # walk on, as the search does when it keeps a change
             current, trace = candidate, on_trace
     assert pl.evaluate(root, me, plan, horizon, base=trace) == (score, played)
+
+
+def test_a_launch_before_turn_0_does_not_play_on_from_the_last_board():
+    data = json.loads((ROOT / "tools" / "par_inputs" / "2026-11-04_puzzle.json").read_text())
+    cfg = Settings.from_dict(data["settings"])
+    root = build_state(cfg, cfg.seed)
+    me = root.human().id
+    plan = [(2, 0, 4, 6), (6, 0, 4, 5), (6, 4, 3, None)]
+    horizon = 14
+    _, _, trace = pl.evaluate(root, me, plan, horizon, trace=True)
+    # `mutate` can shift a turn-0 launch to turn -1; here the relay is dropped too, so the
+    # candidate no longer wins and must not inherit the plan's winning board.
+    candidate = [(-1, 0, 4, 6), (2, 0, 4, 6), (6, 0, 4, 5)]
+    assert pl.evaluate(root, me, candidate, horizon, base=trace) == pl.evaluate(root, me, candidate, horizon)
