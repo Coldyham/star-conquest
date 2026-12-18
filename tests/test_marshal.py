@@ -48,7 +48,7 @@ def _restore_globals(ma):
              "FLOW_AVOIDS_ABANDONED", "RELIEF_AWARE", "RELIEF_IN_FLIGHT", "FAST_GUARD_WEIGHT",
              "DENY_SWAP", "DENY_SWAP_SURPLUS_ONLY", "DENY_SWAP_MIN_TURNS",
              "RIVAL_REFLOOD_MIN_TURNS", "HOLD_FOLLOW", "REMNANT", "REMNANT_MAX_PLAYERS",
-             "SPARE_TARGET", "FEED_MAX_TURNS")
+             "SPARE_TARGET", "FEED_MAX_TURNS", "STEP_RELIEF")
     before = {n: getattr(ma, n) for n in names}
     jitter = config.COMBAT_JITTER
     advantage = config.DEFENDER_ADVANTAGE
@@ -941,6 +941,42 @@ def test_relief_capacity_ignores_a_neighbour_too_far_to_help(ma):
     target = state.systems[20]
     assert ma._relief_capacity(state, target, warning=0) == 0
     assert ma._relief_capacity(state, target, warning=1) == 6
+
+
+def _doomed_step(striker):
+    """Our 10 at M (1) doomed by 30 inbound; U (2, rival 1, 4 ships) one turn
+    away, with the rival's 10 at R (3) one turn from U; our 4 is a refuge.
+
+    ``striker`` owns the 30: rival 1 from R, or rival 3 from its own 5.
+    """
+    state = _board({1: (2, 10, 2), 2: (1, 4, 2), 3: (1, 10, 2), 4: (2, 3, 2),
+                    5: (3, 20, 2)},
+                   [(1, 2, 1), (2, 3, 1), (1, 3, 2), (1, 4, 1), (1, 5, 2)])
+    src = 3 if striker == 1 else 5
+    state.fleets.append(Fleet(owner_id=striker, source_id=src, dest_id=1, ships=30,
+                              turns_total=2, turns_remaining=2))
+    return state
+
+
+def test_a_doomed_step_without_step_relief_walks_into_the_bait(ma):
+    """The bait: R's relief launched with the step is invisible, so 10 go into U."""
+    ma.STEP_RELIEF = 0.0
+    orders = ai.decide(_doomed_step(striker=1), 2)
+    assert [(o.source_id, o.dest_id, o.ships) for o in orders] == [(1, 2, 10)]
+
+
+def test_step_relief_prices_the_strikers_same_turn_relief(ma):
+    """Rival 1 dooms M, so it knows the step is coming and R can land with it."""
+    ma.STEP_RELIEF = 1.0
+    orders = ai.decide(_doomed_step(striker=1), 2)
+    assert [(o.source_id, o.dest_id, o.ships) for o in orders] == [(1, 4, 10)]
+
+
+def test_step_relief_leaves_a_player_not_striking_alone(ma):
+    """Rival 3 dooms M; U's owner has no reason to expect the step."""
+    ma.STEP_RELIEF = 1.0
+    orders = ai.decide(_doomed_step(striker=3), 2)
+    assert [(o.source_id, o.dest_id, o.ships) for o in orders] == [(1, 2, 10)]
 
 
 def _bait_state(neighbour=(0, 5, 3), sent=11):

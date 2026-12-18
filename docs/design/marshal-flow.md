@@ -204,6 +204,8 @@ and `_flow_to_front` seeded from all of them with nothing removing the
 `doomed - saved` set Phase 1/2 had just built. A rear system routinely flowed its
 surplus toward a doomed front whose garrison was retreating — often to that very
 rear system — and the two crossed in flight, landing the surplus on the enemy.
+It was the largest single loss in the census above: 38 ships per player per game
+at 24 nodes / 6 ly-per-turn.
 Fix: `giving_up = frozenset(sid for sid in doomed if sid not in saved)`, built
 independently of `AVOID_ABANDONED` (which only governs where `_evacuate` itself
 retreats to), subtracted from both `live_frontier` and the `owned` set the BFS
@@ -545,6 +547,95 @@ turn or two of one system's production, and the turns it spends waiting are
 turns the whole garrison is out of the game. A capture that opens during the wait
 is rare, because the step-forward branch has already looked for one on the turn
 the system was doomed.
+
+## A doomed step the striker saw coming (`STEP_RELIEF`, shipped 2026-12-17)
+
+The one bait that still caught marshal, as the person who plays it most
+described it: thinning a system next to marshal does not draw a strike, but
+striking marshal hard enough to doom a system does, because the doomed garrison
+steps forward into the system the bait was laid in, and the person relieves it
+on the same turn.
+
+Thinning alone fails because a Phase 3 strike spends only what the guard leaves.
+A doomed garrison has no guard, so all of it goes. `_required` prices relief
+over `dist - 1` turns, the warning a strike gives once it is on the lane. That is
+right for a strike nobody expected, and wrong for this one: the player whose
+fleets doom the system knows the garrison moves this turn, and relief launched
+alongside the step lands within `dist`. With `STEP_RELIEF`, a step into a system
+held by a player with fleets inbound on the doomed system counts relief over the
+whole `dist` window at that weight (in flight too, at the larger of the two
+weights). Other owners and neutrals are priced as before. Board facts only.
+
+**The posted games.** Every public replay on the current rules with a marshal
+seat (251 of 1,092), each board shown to today's marshal with the switch at 0
+and at 1.0: 151 steps dropped, 144 of them where the game really played the
+stock step, so the replay says what it met.
+
+    target held by       steps   stock step failed   relief sent that turn   ships lost / taken
+    the person            114         86                 87 (82 failed)           1,060 / 257
+    a bot                  30          6                 12 (6 failed)               34 / 146
+
+Against the person the dropped step is three times in four a garrison walked
+into relief launched beside it; against a bot it is mostly a capture given up,
+since a blind bot does not see the step coming.
+
+**Duels against stock marshal** (`tools/sweep.py`, 200 seeds, random 18, 24 and
+30 at 6 ly/turn, 24 at 12 and at 3): 48.7% at 1.0 and 48.6% at 0.85, not
+significant; by seed -1.3 points (z -2.3), but the halves disagree (-2.4 and
+-0.1), so not reproduced. 0.85 and 1.0 play nearly alike (the result differs
+in 23 games of 2,000).
+
+**Against the roster** (`tools/const_train.py --confirm step_relief --fixed
+STEP_RELIEF=1.0`, its pre-registered rule, 32,200 games on fresh seeds from
+7,300,000): weighted **+0.49 points, z +2.63**; knower (Predict) +0.95 (z
++2.95), actuary +0.72 (z +2.16), stock marshal -0.27 (z -0.88), each the same
+sign in both halves; the free-for-alls level (z -0.51 and +0.17). Passes. knower
+gains most because it runs marshal's own decide and so is the bot that does see
+the step coming.
+
+**Against knower at Council** (duels, 60 seeds, random 13 and 18 at 6 ly/turn
+and 11 at 11): Council wins almost all of them either way (0.3% and 0.6% for
+marshal), so the reading is its turns to win: **+1.0 turns** with the switch
+(z +1.98; longer in 139 games, shorter in 94), +2.6 at 18 nodes (z +3.2).
+
+**Turns to win against the weak bots** (`tools/win_turns.py --bot marshal`,
+the default six cells against heuristic, rusherplus and thinker, every seat;
+the switch at 1.0 paired against 0.0 on a tree patched to it, 3,900 pairs a
+block). The worry was that a more careful step makes marshal slower. It does
+not:
+
+    block                  beats   z      Δwon     z     Δturns (both won)   z     phase split (turns)
+    screen, 7,000,000      49.9%  -0.3   -0.1pt  -1.0         +0.1%        +0.9   +0.3 / -0.1 / +0.1
+    fresh,  7,900,000      49.5%  -1.6   -0.2pt  -1.6         +0.1%        +0.9   -0.2 /  0.0 /  0.0
+
+No cell repeats across the blocks (the largest, 18:6:2 against thinker, +2.8%
+turns at z +1.9 on the fresh block only). The switch changes about one game in
+five (689 and 726 of 3,900), and as many get longer as shorter (310 / 311, 332 /
+329). Both blocks together: 7,144 wins against 7,159 of 7,800, -0.19 points,
+z -1.63 over 200 seeds.
+
+**Is the small loss to blind bots real? Yes, and small.** Confirmed on fresh
+seeds under a rule set before the run (pooled z at most -2, the same sign in
+both halves):
+
+- *Turns to win*, 800 seeds from 8,600,000 (31,200 pairs): 28,653 wins against
+  28,723, **-0.22 points, z -3.47** (halves -0.29 and -0.15, z -3.05 and
+  -1.79); beats 49.8% (z -2.1). Still no slower: Δturns -0.0% over the 28,483
+  pairs both won (z -0.1). Most of it is rusherplus (of the games the switch
+  turns, 37 won and 76 lost against it; 21 / 29 against heuristic, 112 / 135
+  against thinker), most of all 11:6:3 (-1.3 points, z -3.2).
+- *Duels against marshal at 0.0* (`tools/sweep.py`, the five cells above, 400
+  seeds from 8,700,000, 4,000 games): 49.2%, z -1.02 on games; by seed pair
+  **-0.8 points, z -2.24**, reproduced in both halves (-1.0, -0.6), all of it on
+  the 6 ly/turn cells (24 nodes -2.6, z -2.94; 12 and 3 ly/turn level). The
+  first duels' -1.3 (not reproduced) was this.
+
+So against a bot that cannot see the step coming the switch costs a fifth of a
+point against the weak bots and under a point against marshal, and never time.
+That is the price of the knower, actuary and person gains above.
+
+The person's habit is what it is for; every bot that reads marshal's decide
+reads the same thing, and the blind ones cost at most a point.
 
 ## What the board's human wins say (2026-09-30)
 
