@@ -141,8 +141,8 @@ Never call `ai.load_models()` from inside a bot, and read `ai.STRATEGIES` (if at
 all) inside `decide` rather than at import time — files load in sorted order, so
 the registry is incomplete while yours is importing.
 
-Keep `decide` fast: the browser build is single-threaded, and a slow turn
-freezes the page. A bot that searches should bound its work, and
+Keep `decide` fast: the game runs in a browser page even when played locally,
+its Python on one thread, so a slow turn stalls the game until it returns. A bot that searches should bound its work, and
 `models/README.md` describes the optional hooks for one that can't always be
 quick (`BUDGET_SCALE`, `setup_warning`, `decide_ms`). If one setting matters
 most to the person, it can become the bot's slider on the game's AI tab
@@ -360,5 +360,6 @@ the bot, run it again.
 A bot can instead be any program that reads a JSON board on stdin and writes
 JSON orders on stdout, in any language. That guide is
 [`bots/README.md`](../bots/README.md), and everything on this page about the game
-and about strategy applies unchanged. Those bots compete in the ladder but do not
-run inside the app, which cannot start a child process in the browser.
+and about strategy applies unchanged. Those bots compete in the ladder but cannot
+be played against in the game, which always runs in a browser page (locally
+too), and a browser page cannot start a child process.

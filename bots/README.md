@@ -9,10 +9,11 @@ to your bot exactly the same way. The shortest account of the game itself, and
 of what the existing bots already do, is "The game" and the sections after it in
 [`docs/bot-brief.md`](../docs/bot-brief.md).
 
-**Where these run:** the ladder and the tournaments, not the app. The in-app
-Strategy dropdown and the browser build ship `models/` only — the web build is
-CPython compiled to WASM and cannot start a child process at all — so this is
-the folder for competition rather than for shipping.
+**Where these run:** the ladder and the tournaments, not the game. The game
+always runs in a browser page, even on your own machine (`main.py` starts a
+local server and opens it), with its Python compiled to WebAssembly, and a
+browser page cannot start a child process. So its Strategy dropdown offers
+`models/` only, and this is the folder for competition rather than for play.
 
 ## Quick start
 

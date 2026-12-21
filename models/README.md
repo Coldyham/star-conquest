@@ -1,9 +1,14 @@
 # Custom AIs
 
-Drop a Python file in this folder and it becomes a selectable AI strategy. Each
-`.py` file here is discovered at launch (and whenever you open the **Strategy**
-dropdown on the menu's **AI** tab); the strategy's name is the filename without
-`.py`. Every seat defaults to the built-in `heuristic`.
+Drop a Python file in this folder and it becomes a selectable AI strategy, in
+the **Strategy** dropdown on the menu's **AI** tab; the strategy's name is the
+filename without `.py`. Every seat defaults to the built-in `heuristic`.
+
+The game always runs in a browser page, even on your own machine:
+`uv run python main.py` starts a local server and opens the page, and the game's
+Python runs inside it (CPython compiled to WebAssembly, by Pyodide). That server
+rebuilds the game whenever a file here changes, so a new or edited bot appears
+when you reload the page.
 
 **Don't want to write it yourself?** [`docs/bot-brief.md`](../docs/bot-brief.md)
 is a page you paste into an AI assistant: it asks you how you want to play,
@@ -15,13 +20,13 @@ reading a JSON board on stdin and writing JSON orders on stdout —
 [`bots/README.md`](../bots/README.md) is that guide. Everything on this page
 about the game itself (production, combat, pricing a fight, benchmarking) still
 applies; only the plumbing differs. The trade-off: a Python bot is playable in
-the app and in the browser build, while a program competes in the ladder only —
-the web build cannot start a child process.
+the game, while a program competes in the ladder only. The game runs in the
+browser, locally or deployed, and a browser page cannot start a child process.
 
 Files in this folder are **committed to the repo**: `tools/build_web.sh` bundles
-them into the browser/PWA build too, so whatever's here is what's playable on
-the deployed site's Strategy dropdown. To add a bot, commit it (or open a PR)
-rather than just dropping it in locally.
+them into the deployed site's build, so whatever's here is what's playable in
+its Strategy dropdown. To add a bot there, commit it (or open a PR); a file
+dropped in only locally plays only in your local game.
 
 ## The contract
 
@@ -50,8 +55,8 @@ loaded falls back to `heuristic` — nothing crashes.
 ### Optional: a wall-clock guard
 
 If your bot can take a long time on a hard position, you may want a deadline on
-one `decide` — the browser build is single-threaded, so a slow turn freezes the
-tab. `models/knower.py` has two. The catch is that tripping one makes your output
+one `decide` — the game's Python runs on one thread in the browser, so a slow
+turn stalls the game until it returns. `models/knower.py` has two. The catch is that tripping one makes your output
 depend on how fast the machine is, and the leaderboard caches your results as if
 they were reproducible (`tools/bot_replay.py`).
 
