@@ -448,7 +448,9 @@ already resolve simultaneously. The rationale for each rule is in
   than it. Detail: `docs/design/learner.md`.
 - **A bot prices a fight with `combat.edge_attacking()`/`edge_defending()`,
   never a constant**, with the jitter half floored at its `TUNED_SWING`, and
-  floors its ask at `target.ships + 1`. Margins compare against the *effective*
+  floors its ask at `target.ships + 1`. (The floor suits margins fitted as
+  absolutes; actuary measured better without it at low jitter, unshipped:
+  `docs/design/bots.md`, "The floor at low jitter, re-measured".) Margins compare against the *effective*
   garrison (`ai._frontier_order` multiplies by `DEFENDER_ADVANTAGE`).
   `marshal._enemy_margin` deliberately carries the advantage half and none of
   the jitter half — read `docs/design/marshal-pricing.md`, "Garrisons run away",

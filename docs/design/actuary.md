@@ -28,7 +28,9 @@ makes pricing hundreds of candidates a turn affordable.
 involves us is decided at the worst roll: our side low, theirs high, the holder
 of the system with the defender advantage, and a strike must outnumber the
 garrison. Both halves come out of `combat.edge_attacking`/`edge_defending` with
-the jitter half floored at `TUNED_SWING`, as the roster rule requires. What we
+the jitter half floored at `TUNED_SWING`, as the roster rule requires (at
+jitter 0 actuary measured 60% against itself without the floor, self-play only:
+[`bots.md`](bots.md), "The floor at low jitter, re-measured"). What we
 *keep* when we win is the nominal roll's survivors. See "Pricing the survivors
 at the worst roll" below for why.
 
