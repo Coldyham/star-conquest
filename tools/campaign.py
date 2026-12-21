@@ -49,7 +49,8 @@ from starconquest.geometry import point_segment_dist, segments_intersect
 from starconquest.model import AiParams
 from starconquest.settings import (
     ADV_ECON, ADV_FOG, ADV_MAP, ADV_TRAVEL, RANDOM_STRATEGY, Settings, apply_globals,
-    ROLL_FLOORS, build_state, randomise_knobs, roll_seed, setup_warnings,
+    ROLL_FLOORS, build_state, lane_lengths, lane_turns, randomise_knobs, roll_seed,
+    setup_warnings,
 )
 from tools.bot_replay import MISSING_CREDENTIALS, ApiError, Supabase, credentials
 from tools.craters import CRATERS
@@ -59,7 +60,8 @@ HOMES_MIN, HOMES_MAX = 4, 12  # homes: last week's players + HOMES_SPARE, within
 HOMES_SPARE = 2
 FIELD_PER_HOME = 3            # field nodes per home: 12 to 36
 FIELD_PER_MOVE = 4            # a day adds a move per this many field nodes, rounded up
-MYSTERY_MIN, MYSTERY_MAX = 1, 2
+MYSTERY_MIN, MYSTERY_MAX = 1, 3
+REDEAL_CHANCE = 1 / 3         # a "?" re-deals a rolled family (`rolled`) rather than rolling afresh
 SYMMETRIC_SHARE = 0.2         # a config whose symmetric plays are under this share
 SYMMETRIC_CHANCE = 0.25       # ...of its random ones may appear symmetric instead
 HOME_ANGLES = range(45, 91, 5)  # degrees between a home's two lanes, which are equal in length
@@ -69,7 +71,8 @@ MYSTERY_MAX_NODES = config.STANDARD_MAX_NODES
 FAMILY_MAX_NODES = config.STANDARD_MAX_NODES   # a config past this is never a node
 SEED_TRIES = 50
 MAKE_AHEAD = dt.timedelta(days=1)   # next week's map is made from Sunday 00:00 UTC
-FIRST_MOVE_TURNS = 10         # a node's home must match the average neutral garrison by then
+FIRST_MOVE_TURNS = 10         # a node's first capture, built up and flown down its shortest lane, lands by then
+MAX_LANE_TURNS = 20           # and none of its lanes takes longer to fly
 # Extra lanes past the MST, as a fraction of it: half again a game board's 0.4.
 # At 0.4 a 12-node field averaged 4.5 cut nodes (a node every route through it
 # must cross, so one par-tight score walls off what lies behind it) and a 36-node
@@ -142,11 +145,23 @@ def family_key(setup: dict) -> str:
     """A config's identity for choosing nodes: the setup minus seed, autoplay,
     mode and layout, so a config's random and symmetric versions, whatever their
     layout, share one family and the symmetric plays the week deals count toward
-    ``SYMMETRIC_SHARE``. Only used here, to pick; matching a node to its games
-    is ``sc_config_key``'s job."""
-    rest = {k: v for k, v in setup.items()
+    ``SYMMETRIC_SHARE``. Compared by value, after ``Settings.from_dict``, never
+    as posted: the page writes ``1`` where Python writes ``1.0``, and an older
+    token may carry keys a newer one prunes. Only used here, to pick; matching
+    a node to its games is ``sc_config_key``'s job."""
+    rest = {k: v for k, v in Settings.from_dict(dict(setup)).token_dict().items()
             if k not in ("seed", "autoplay", "mode", "challenge", "layout")}
     return json.dumps(rest, sort_keys=True, separators=(",", ":"))
+
+
+def rolled(setup: dict) -> bool:
+    """Whether a config was most likely a "?" first: every opponent is Random
+    (seat 1, the player's, is dealt the default bot either way). Cajal
+    (2026-12-21) was one, the 2026-12-07 "?" again. Such a config is re-dealt
+    only as a "?" (`build_campaign`), never as a plain node or a home."""
+    settings = Settings.from_dict(dict(setup))
+    return all(settings.seat_strategy(seat) == RANDOM_STRATEGY
+               for seat in range(2, settings.players + 1))
 
 
 @dataclass
@@ -162,8 +177,9 @@ def families(games: list[dict], before: dt.date) -> list[Family]:
     and one played once as a test would otherwise turn up week after week. A
     config below a ``settings.ROLL_FLOORS`` entry is left out too: the dice never
     deal it, so neither does the week, and so is one that fails
-    ``starts_in_time``, or whose chosen bots warn that they will play slowly
-    (``plays_quickly``; a random seat is judged on each node's own seed)."""
+    ``starts_in_time`` or ``lanes_fit`` on its sample boards, or whose chosen
+    bots warn that they will play slowly (``plays_quickly``). A node checks its
+    own board and seed again (``deals_well``)."""
     cutoff = dt.datetime.combine(before, dt.time(), dt.UTC)
     out: dict[str, Family] = {}
     for row in games:
@@ -175,9 +191,8 @@ def families(games: list[dict], before: dt.date) -> list[Family]:
         parsed = Settings.from_dict(dict(setup))
         if any(getattr(parsed, attr) < floor for attr, floor in ROLL_FLOORS.items()):
             continue
-        if not starts_in_time(parsed):
-            continue
-        if not plays_quickly(_as_node(parsed, None)):
+        sample = _as_node(parsed, None)
+        if not (starts_in_time(sample) and lanes_fit(sample) and plays_quickly(sample)):
             continue
         seen = dt.datetime.fromisoformat(str(row["first_seen_at"]))
         if seen >= cutoff:
@@ -190,14 +205,36 @@ def families(games: list[dict], before: dt.date) -> list[Family]:
 
 
 def starts_in_time(settings: Settings) -> bool:
-    """Whether a home, on its starting ships and its production, matches the
-    average neutral garrison within ``FIRST_MOVE_TURNS`` turns. Read from the
-    settings alone: the average is the one ``config.garrison_for`` deals over
-    ``config.PRODUCTION_WEIGHTS``."""
+    """Whether a home's first capture can land within ``FIRST_MOVE_TURNS``
+    turns: its starting ships plus its production until it launches match the
+    average neutral garrison, with the shortest lane still to fly. The average
+    is the one ``config.garrison_for`` deals over ``config.PRODUCTION_WEIGHTS``;
+    the lanes are those of ``lane_spread``."""
     weights = config.PRODUCTION_WEIGHTS
     scaled = sum(w * round(settings.garrison_k / p) for p, w in weights.items()) / sum(weights.values())
     neutral = settings.garrison_base + scaled + settings.garrison_jitter / 2
-    return settings.home_start_ships + FIRST_MOVE_TURNS // settings.home_production >= neutral
+    building = FIRST_MOVE_TURNS - lane_spread(settings)[0]
+    return building >= 0 and settings.home_start_ships + building // settings.home_production >= neutral
+
+
+def lanes_fit(settings: Settings) -> bool:
+    """Whether no lane takes longer than ``MAX_LANE_TURNS`` to fly (``lane_spread``)."""
+    return lane_spread(settings)[2] <= MAX_LANE_TURNS
+
+
+def lane_spread(settings: Settings) -> tuple[int, int, int]:
+    """(shortest, median, longest) lane in turns at the starting ship speed
+    (`settings.lane_turns`): the board a seeded node deals, or the menu's survey
+    over sample boards for a config whose seed is still to come
+    (`settings.lane_lengths`). Ship-speed growth is left out: these are the
+    lanes the first moves meet."""
+    return lane_turns(lane_lengths(settings), settings.ship_ly_per_turn) or (1, 1, 1)
+
+
+def deals_well(settings: Settings) -> bool:
+    """Whether a node may deal ``settings`` on its seed: it ``starts_in_time``,
+    its lanes fit (``lanes_fit``) and it ``plays_quickly``."""
+    return starts_in_time(settings) and lanes_fit(settings) and plays_quickly(settings)
 
 
 def plays_quickly(settings: Settings) -> bool:
@@ -231,11 +268,12 @@ def _as_node(settings: Settings, seed: int | None) -> Settings:
 
 
 def _quick_seed(settings: Settings, rng: random.Random, taken: set[tuple[str, int]]) -> int | None:
-    """A free seed on which ``settings`` ``plays_quickly`` (a random seat's
-    pick comes from the seed), or None if ``SEED_TRIES`` find none."""
+    """A free seed on which ``settings`` ``deals_well`` (its lanes, and a
+    random seat's pick, come from the seed), or None if ``SEED_TRIES`` find
+    none."""
     for _ in range(SEED_TRIES):
         seed = _fresh_seed(rng, taken, settings.mode)
-        if plays_quickly(_as_node(settings, seed)):
+        if deals_well(_as_node(settings, seed)):
             return seed
     return None
 
@@ -269,7 +307,7 @@ def _node_setup(settings: Settings, seed: int) -> tuple[dict, int]:
 def _from_families(families: list[Family], rng: random.Random,
                    taken: set[tuple[str, int]]) -> tuple[dict, int]:
     """A node from one of ``families``, drawn again while the one drawn finds
-    no seed that ``plays_quickly``; the defaults if none does."""
+    no seed that ``deals_well``; the defaults if none does."""
     for _ in range(SEED_TRIES):
         if not families:
             break
@@ -277,15 +315,15 @@ def _from_families(families: list[Family], rng: random.Random,
         if node is not None:
             return node
     node = _from_family(Family(setup=Settings.defaults().token_dict(), plays={}), rng, taken)
-    assert node is not None   # the defaults' bots never warn
+    assert node is not None   # the defaults' bots never warn, and their lanes are short
     return node
 
 
 def _from_family(family: Family, rng: random.Random,
                  taken: set[tuple[str, int]]) -> tuple[dict, int] | None:
-    """A node on ``family``'s config, or None when ``SEED_TRIES`` seeds deal
-    no bots that play quickly (a seat it chose may warn only once turned
-    symmetric)."""
+    """A node on ``family``'s config, or None when no seed of ``SEED_TRIES``
+    ``deals_well`` (a seat it chose may warn, or a lane grow too long, only once
+    turned symmetric)."""
     settings = Settings.from_dict(dict(family.setup))
     if family.plays:   # the mode it is usually played in, not whichever row came first
         modes = sorted(family.plays)
@@ -307,19 +345,26 @@ def _symmetric_layout(rng: random.Random) -> str:
     return rng.choice(mapgen.SYMMETRIC_LAYOUTS)
 
 
+def _question(rerolled: list[Family], rng: random.Random,
+              taken: set[tuple[str, int]]) -> tuple[dict, int]:
+    """A "?" node: one of ``rerolled`` (`rolled` families) once in
+    ``REDEAL_CHANCE``, re-dealt on a fresh seed, or else (and whenever none
+    deals well) a fresh roll (`_mystery`)."""
+    if rerolled and rng.random() < REDEAL_CHANCE:
+        for _ in range(SEED_TRIES):
+            node = _from_family(rng.choice(rerolled), rng, taken)
+            if node is not None:
+                return node
+    return _mystery(rng, taken)
+
+
 def _mystery(rng: random.Random, taken: set[tuple[str, int]]) -> tuple[dict, int]:
     """A "?" node: default settings with every Advanced knob rolled, and random
-    players, systems, map type and opponents. The knobs are rolled again until
-    they pass ``starts_in_time``, and the whole roll, seed and the opponents it
-    deals included, again until it ``plays_quickly``."""
+    players, systems, map type and opponents. The whole roll, seed and the
+    opponents it deals included, is made again until it ``deals_well``."""
     for _ in range(SEED_TRIES):
         settings = Settings.defaults()
-        for _ in range(SEED_TRIES):
-            randomise_knobs(settings, ADV_MAP + ADV_TRAVEL + ADV_ECON + ADV_FOG, rng)
-            if starts_in_time(settings):
-                break
-        else:
-            raise RuntimeError('no "?" roll started in time')   # about one in 10^26
+        randomise_knobs(settings, ADV_MAP + ADV_TRAVEL + ADV_ECON + ADV_FOG, rng)
         settings.players = rng.randint(config.MIN_PLAYERS, config.MAX_PLAYERS)
         settings.nodes = rng.randint(settings.min_nodes(), MYSTERY_MAX_NODES)
         settings.mode = rng.choice(("random", "symmetric"))
@@ -327,9 +372,9 @@ def _mystery(rng: random.Random, taken: set[tuple[str, int]]) -> tuple[dict, int
             settings.layout = _symmetric_layout(rng)
         settings.ai_strategy = [RANDOM_STRATEGY] * config.MAX_PLAYERS
         seed = _fresh_seed(rng, taken, settings.mode)
-        if plays_quickly(_as_node(settings, seed)):
+        if deals_well(_as_node(settings, seed)):
             return _node_setup(settings, seed)
-    raise RuntimeError('no "?" roll played quickly')
+    raise RuntimeError('no "?" roll dealt well')
 
 
 def _layout(n_field: int, n_homes: int, rng: random.Random):
@@ -525,11 +570,14 @@ def cut_nodes(n_field: int, lanes) -> set[int]:
 def build_campaign(start: dt.date, games: list[dict], active: int,
                    rng: random.Random) -> dict:
     """The week's graph, as stored in ``campaigns.graph``. Pure given its inputs.
-    Field maps are drawn within ``SIZE_BANDS``; homes from the whole pool."""
+    Field maps are drawn within ``SIZE_BANDS``; homes from the whole pool,
+    but for the configs a "?" re-deals (`rolled`)."""
     n_field, n_homes = field_count(active), home_count(active)
     pos, lanes, homes = _layout(n_field, n_homes, rng)   # before any build_state tunes config
 
-    pool = families(games, start)
+    everything = families(games, start)
+    rerolled = [family for family in everything if rolled(family.setup)]
+    pool = [family for family in everything if not rolled(family.setup)]
     # Every (mode, seed) on the board, whatever its config: stricter than per
     # config, and a million seeds make the difference moot.
     taken = {(str(row.get("settings_json", {}).get("mode", "random")), int(row["seed"]))
@@ -541,8 +589,10 @@ def build_campaign(start: dt.date, games: list[dict], active: int,
     mystery = set(rng.sample(open_field, count))
 
     # "?" nodes first, then the rest of the field within its size bands (the
-    # "?" ones count toward them), then the homes from the whole pool.
-    built: dict[int, tuple[dict, int]] = {index: _mystery(rng, taken) for index in sorted(mystery)}
+    # "?" ones count toward them), then the homes from the whole pool but the
+    # rolled families, which only a "?" deals.
+    built: dict[int, tuple[dict, int]] = {index: _question(rerolled, rng, taken)
+                                         for index in sorted(mystery)}
     limits = band_limits(n_field)
     counts = [0] * len(SIZE_BANDS)
     for index in mystery:

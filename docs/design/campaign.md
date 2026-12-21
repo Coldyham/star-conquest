@@ -32,11 +32,11 @@ against, are in [`campaign-fleets.md`](campaign-fleets.md). Split out of
   (`FIELD_EXTRA_EDGE_FRACTION`), each an unplayed seed on an existing non-hand-drawn config
   of at most `config.STANDARD_MAX_NODES` systems (`FAMILY_MAX_NODES`: one
   120-system test game was enough to put big maps in a week, and a big map is
-  a long sitting for one node) (sometimes its symmetric variant, plus one or two "?" nodes rolled with
+  a long sitting for one node) (sometimes its symmetric variant, plus one to three "?" nodes rolled with
   `settings.randomise_knobs` — the menu's dice, so never below a
   `settings.ROLL_FLOORS` entry (sight 0 is opt-in only), and a played config
   below one is never a node either; nor is a setup, rolled or played, that
-  fails `starts_in_time` (see "A node you can start on"); every symmetric node
+  fails `starts_in_time` or `lanes_fit` (see "A node you can start on"); every symmetric node
   rolls one of `mapgen.SYMMETRIC_LAYOUTS`, and a config's layouts are one family:
   "A config's layouts are one family"), and a ring of homes off the edge
   nodes `mapgen.peripheral_starts` picks, each with a second lane into the field
@@ -138,12 +138,13 @@ against neutrals of about 26: some 180 turns before a first capture. It was an
 earlier week's "?", played and posted, so it had joined the pool like any
 config. About 30% of "?" rolls fail the rule below.
 
-**The rule: a home's starting ships plus `FIRST_MOVE_TURNS` (10) turns of its
-production must match the average neutral garrison** (`campaign.starts_in_time`).
-The average is the one `config.garrison_for` deals over
-`config.PRODUCTION_WEIGHTS`, so the rule reads the setup alone and never
-builds a map: like a `ROLL_FLOORS` entry, `families` leaves a failing config
-out, and `_mystery` rolls its knobs again until they pass.
+**The rule: a home's first capture must be able to land within
+`FIRST_MOVE_TURNS` (10) turns** (`campaign.starts_in_time`): its starting ships
+plus its production until it launches must match the average neutral garrison,
+with the shortest lane still to fly. The average is the one
+`config.garrison_for` deals over `config.PRODUCTION_WEIGHTS`. Like a
+`ROLL_FLOORS` entry, `families` leaves a config out that fails on its sample
+boards, and every node is checked again on its own board (`deals_well`, below).
 
 - *Measured on the week of 2026-11-02:* it drops 3 of the pool's 95 families
   and 3 of the week's 16 nodes (the slow one, a "?" with 11 ships at turn 10
@@ -177,6 +178,62 @@ win. The daily's dealer already refused such a deal (`dealer.deal`).
   it chose by hand warn whatever the seed.
 - *Measured on the pool of 2026-12-09* (211 families): it drops one family and
   redraws about one seed in ten; ten weeks build in 2 s.
+
+**Nor may its lanes be too long to fly** (built 2026-12-21). Ships in transit
+are the same wait as ships still building, so the first capture above flies the
+shortest lane, and no lane may take longer than `MAX_LANE_TURNS` (20) turns
+(`campaign.lanes_fit`). The author's measure of a playable board: no lane over
+20 turns and some under 10. Cajal (2026-12-21) and the Knower node of
+2026-12-07 share a config whose lanes run 8 or 9 turns up to 19, about the
+limit; both still deal.
+
+- Lanes are read in turns at the starting ship speed (`campaign.lane_spread`,
+  off `settings.lane_lengths`): ship-speed growth is left out, since these are
+  the lanes the first moves meet. A config is judged on the menu's sample
+  boards, a node on its own board. A node turned symmetric or reseeded can
+  grow a long lane, so `deals_well` (starts in time, lanes fit, plays quickly)
+  is what `_quick_seed` and `_mystery` check on each seed.
+- *Measured on 400 "?" rolls* (sample boards): 2% fail the first capture once
+  the shortest lane is flown and 1% have a lane over 20 turns. Of the four weeks
+  to 2026-12-21, only Cajal and the 2026-12-07 node had a lane over 12 turns,
+  and both pass. Ten weeks build in 5 s, up from 3.6 s.
+- *Decided against: the median lane in the first-capture budget.* It rejected
+  4% of "?" rolls, and both Cajal and the 2026-12-07 node (median 14 turns),
+  which are playable.
+
+## A "?" dealt again
+
+**Built 2026-12-21.** A "?" that was played joins the pool like any config, and
+came back as a plain node: Cajal (2026-12-21) was the "?" of 2026-12-07 on a
+new seed, labelled with its systems and settings. Nothing marks a played config
+as a former "?", but its opponents do: **a config whose every opponent is
+Random is taken for one** (`campaign.rolled`; seat 1 is dealt the default bot
+either way) and is dealt only through a "?" slot, never as a plain node or a
+home. Each "?" slot re-deals one of them once in `REDEAL_CHANCE` (1 in 3), on a
+fresh seed and checked as any node (`deals_well`); otherwise, and whenever none
+deals well, it rolls afresh (`_question`). To make room, a week has 1 to 3 "?"
+nodes (`MYSTERY_MAX`, 2 before), so about 1.3 fresh rolls a week against 1.5.
+
+- *Measured on the pool for 2026-12-28* (227 families): 25 have every opponent
+  Random, against one with only some. 15 match a stored "?" node (6 before
+  `family_key` compared by value, below), 3 more are "?" nodes from before
+  seat 1 was dealt the default bot, most of the rest have 10 to 14 of the 14
+  Advanced knobs off their defaults (the menu's dice, likely), and
+  about 4 look made by hand (1 or 2 knobs, first seen 24 Sep to 1 Oct); those
+  are taken for a "?" too. Knobs off their defaults are no sign by themselves:
+  plain families have as many, mostly from the dailies.
+- *Measured on 40 weeks dealt from that pool:* 13, 14 and 13 weeks with 1, 2
+  and 3 "?" nodes; 27 of the 80 re-dealt; no rolled config on a plain node or
+  home.
+- **`family_key` compares setups by value** (after `Settings.from_dict`), never
+  as posted. It compared the JSON text, so a node's setup as the worker wrote
+  it (Python's `3.0`, every key) missed the same setup as the page posted it
+  (`3`, pruned): 10 of the 25 failed to match their own "?" for that alone.
+  The pool held no duplicates (227 families either way), as all its rows come
+  from the page, but a config posted by both would have been two families.
+- This answers *flagging a config first dealt as a "?"*, decided against as a
+  cure for slow nodes ("A node you can start on"). Slow nodes are now caught by
+  `deals_well`, and the opponents mark a former "?" without a stored flag.
 
 ## Field maps by size
 

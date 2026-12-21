@@ -184,12 +184,48 @@ def test_every_node_deals_the_default_bot_to_the_players_seat():
             assert setup.ai_strategy[1] == expected
 
 
-def test_there_are_one_or_two_mystery_nodes_and_only_in_the_field():
+def test_there_are_one_to_three_mystery_nodes_and_only_in_the_field():
     for seed in range(5):
         graph = _graph(seed=seed)
         mystery = [n for n in graph["nodes"] if n["mystery"]]
         assert campaign.MYSTERY_MIN <= len(mystery) <= campaign.MYSTERY_MAX
         assert all(n["kind"] == "field" for n in mystery)
+
+
+def test_a_family_is_its_setup_by_value_not_as_posted():
+    """The page posts ``3`` where Python writes ``3.0``, and an older token
+    carries every key a newer one prunes: one family either way."""
+    python = dict(SLOW_TURNS, ship_ly_per_turn=3.0, garrison_jitter=8.0)
+    page = dict(SLOW_TURNS, ship_ly_per_turn=3, garrison_jitter=8)
+    full = Settings.from_dict(dict(python)).to_dict()
+    assert campaign.family_key(python) == campaign.family_key(page) == campaign.family_key(full)
+    assert campaign.family_key(python) != campaign.family_key(dict(python, ship_ly_per_turn=2.5))
+
+
+def test_a_config_whose_every_opponent_is_random_was_rolled():
+    assert campaign.rolled(dict(SLOW_TURNS))
+    assert not campaign.rolled(Settings.defaults().token_dict())
+    one = Settings.defaults()
+    one.ai_strategy[1:3] = ["random", "thinker"]
+    one.players = 3
+    assert not campaign.rolled(one.token_dict())
+
+
+def test_a_rolled_config_is_re_dealt_only_as_a_mystery_node():
+    """Cajal was a "?" dealt again as a plain node: a config with every
+    opponent Random is now dealt only through a "?" slot, sometimes."""
+    rolled = dict(SLOW_TURNS)
+    rolled.pop("seed")
+    row = {"game_key": "r", "settings_json": dict(rolled, seed=5),
+           "seed": 5, "first_seen_at": "2026-09-01T00:00:00+00:00"}
+    key = campaign.family_key(rolled)
+    redealt = 0
+    for seed in range(30):
+        for node in _graph(games=GAMES + [row], seed=seed)["nodes"]:
+            if campaign.family_key(node["settings"]) == key:
+                assert node["mystery"] and node["kind"] == "field"
+                redealt += 1
+    assert redealt > 0
 
 
 def test_hand_drawn_and_too_new_configs_are_never_picked():
@@ -398,6 +434,30 @@ SLOW_TURNS: dict[str, Any] = {
     "node_jitter": 0.8, "lloyd_passes": 2, "garrison_base": 19, "garrison_jitter": 8,
     "home_start_ships": 44, "ship_ly_per_turn": 1.5, "relax_min_sep_frac": 0.05,
     "extra_edge_fraction": 0.45, "max_edge_length_frac": 0.35, "ship_speed_growth_pct": 1.85}
+
+
+def test_lanes_up_to_twenty_turns_with_one_short_enough_to_start_on_are_dealt():
+    """The 2026-12-07 node and Cajal (2026-12-21) share a config: lanes of 8 or
+    9 turns up to 19, about the longest a node should fly."""
+    for seed in (SLOW_TURNS["seed"], 20648504):
+        node = Settings.from_dict(dict(SLOW_TURNS, seed=seed))
+        assert campaign.lane_spread(node)[2] <= campaign.MAX_LANE_TURNS
+        assert campaign.starts_in_time(node) and campaign.lanes_fit(node)
+
+
+def test_a_config_whose_lanes_are_too_long_is_never_a_node():
+    """At 1.25 ly a turn its longest lane is 23 turns; at 1 ly no lane is
+    short enough to land a capture within ``FIRST_MOVE_TURNS``."""
+    plain = dict(SLOW_TURNS, ai_strategy=["heuristic"] * 5)
+    for speed, starts, fits in ((1.25, True, False), (1.0, False, False)):
+        node = Settings.from_dict(dict(plain, ship_ly_per_turn=speed))
+        assert (campaign.starts_in_time(node), campaign.lanes_fit(node)) == (starts, fits)
+        row = {"game_key": "k", "settings_json": dict(plain, ship_ly_per_turn=speed),
+               "seed": 1, "first_seen_at": "2026-09-01T00:00:00+00:00"}
+        assert campaign.families([row], START) == []
+    for seed in range(40):
+        for node in _graph(seed=seed)["nodes"]:
+            assert campaign.lanes_fit(Settings.from_dict(dict(node["settings"])))
 
 
 def test_a_seed_whose_bots_would_play_slowly_is_never_dealt():
