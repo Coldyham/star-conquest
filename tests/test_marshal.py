@@ -118,7 +118,7 @@ def test_orders_are_legal():
 
 
 def test_marshal_does_not_mutate_state():
-    """models/README.md:22 — `state` is read-only."""
+    """models/README.md, "The contract": `state` is read-only."""
     state = _state()
 
     def fingerprint(s):

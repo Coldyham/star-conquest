@@ -109,7 +109,7 @@ def test_the_oracle_is_actually_built(kn):
 
 
 def test_knower_does_not_mutate_state(kn):
-    """The models/README.md:22 contract — and knower hands the state to rivals."""
+    """models/README.md, "The contract": `state` is read-only — and knower hands the state to rivals."""
     state = _state()
     original = copy.deepcopy(state)
     ai.decide(state, 2)
