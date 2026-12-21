@@ -5,7 +5,9 @@ and writes JSON orders on stdout, one line each, so it can be written in
 anything that can do that. Python's contract is
 [`models/README.md`](../models/README.md); this is the other door, and the game
 rules on that page (production, combat, the square law, pricing a fight) apply
-to your bot exactly the same way.
+to your bot exactly the same way. The shortest account of the game itself, and
+of what the existing bots already do, is "The game" and the sections after it in
+[`docs/bot-brief.md`](../docs/bot-brief.md).
 
 **Where these run:** the ladder and the tournaments, not the app. The in-app
 Strategy dropdown and the browser build ship `models/` only — the web build is
@@ -14,8 +16,12 @@ the folder for competition rather than for shipping.
 
 ## Quick start
 
-`rusherwire/` is the worked example: `models/rusherplus.py`, ported to read the
-payload and importing nothing from the game. Copy it, or start from scratch.
+There are two worked examples. `rusherwire/` is `models/rusherplus.py` in
+Python, ported to read the payload and importing nothing from the game; a test
+holds it to the same orders as the original. `severance/` is a bot of its own
+in Rust with no dependencies, built by `severance/build.sh`; its
+[README](severance/README.md) records what it measured. Copy one, or start from
+scratch.
 
 ```sh
 cp -r rusherwire mybot                       # then edit mybot/main.py
@@ -97,7 +103,12 @@ Trimmed to two systems, two lanes and two seats; a real one carries them all.
 - **`setup`** is the whole game configuration, including knobs the host tuned.
   Two of them change everything: `nodes` and `ship_ly_per_turn` together move
   lane length from ~1 turn to ~36, so a margin that works on one setup can be
-  unreachable on another. Don't hardcode distances.
+  unreachable on another. Don't hardcode distances. `mode` is `random` or
+  `symmetric` for a generated map, or `custom` for one drawn by hand. Assume
+  nothing structural from a hand map: a seat may start with several systems or a
+  central one, lanes may cross, and production and garrisons follow no pattern.
+  Everything you need is still in `map`, measured from the real board; the seed
+  then drives only the dice and the star names.
 - **`rules`** is the combat arithmetic, already derived. `edge_attacking` is what
   an attack must beat the garrison by to win the *worst* roll, `edge_defending`
   what a garrison must beat an incoming force by; `swing` is `(1+j)/(1-j)` alone.
@@ -164,11 +175,14 @@ There is no owner field: you command your own ships and nothing else, so it
 cannot be expressed. Send `{"type": "orders", "orders": []}` to do nothing.
 
 The engine, not the protocol, has the last word on legality — an order from a
-system you don't hold, or to a system that isn't adjacent, is dropped, and
-`ships` is clamped to what the source actually has at launch. Several orders may
-leave one system; they apply in the order you list them, each deducting as it
-goes. Ships leave the source the moment they launch, so a garrison you emptied
-is empty until something arrives.
+system you don't hold, or to a system that isn't adjacent, is dropped without a
+word. An order for more ships than the source holds sends what is there
+instead, so you fight with fewer than you priced the attack at; `check_bot`
+fails a bot that does it. Several orders may leave one system; they apply in
+the order you list them, each deducting as it goes, and two down the same lane
+in one turn fly as one fleet. Ships leave the source the moment they launch, so
+a garrison you emptied is empty until something arrives, and ships still flying
+towards a system cannot leave it until they land.
 
 ## Randomness, and the one thing you must not do
 
@@ -225,8 +239,9 @@ uv run python tools/check_bot.py mybot
 ```
 
 Works on an external bot as well as a Python one: it starts your process, checks
-that the orders it sends are legal and that it answers the same way twice, plays
-a few games, and prints a paste-ready block for anything wrong. If you drafted
+that the orders it sends are legal and ask only for ships the source has, that
+it answers the same way twice, plays a few games, and prints a paste-ready block
+for anything wrong. If you drafted
 the bot with an AI assistant, [`docs/bot-brief.md`](../docs/bot-brief.md) is the
 page to give it — the game and the strategy notes there apply to any language.
 
@@ -243,7 +258,9 @@ uv run python -m tests.sim --external --ladder --trials 50
 `--ladder` is the one to trust: every pair head-to-head, both seatings, with a
 matchup grid. Watch the timeout count, and watch for a `DEGRADED` line at the
 end — that means your bot stopped answering and the numbers above it are not
-yours.
+yours. With `--external` the ladder plays in one process rather than on a pool
+of workers, and a run that is stopped does not resume, so size `--trials` to
+the time you have.
 
 Contribute a bot by commit or PR, the same as `models/`.
 [`docs/bot-api.md`](../docs/bot-api.md) is the design record behind all of this:

@@ -51,8 +51,9 @@ is the manifest; `budget_ms` is 150 and `budget_scale` 100.
    counted toward the price.
 4. **Dumps the remainder.** A second pass sends every still-spare ship to a
    committed rival target it can land *with*. Never to a neutral: a neutral
-   garrison neither grows nor counterattacks, so overkill there is a ship
-   parked in the wrong system for four turns.
+   garrison never counterattacks and, unless the host turns on neutral
+   production, never grows, so overkill there is a ship parked in the wrong
+   system for four turns.
 5. **Moves the rest toward a front that is short of a capture** — a Dijkstra
    flow field over our own systems, weighted in travel turns, seeded on the
    fronts that are saving toward something. A doomed system evacuates instead.
@@ -71,7 +72,8 @@ Attacking a rival pays the ground and **not** the dice: most out-matched
 garrisons evacuate rather than stand, so a premium against bad dice buys a
 fight that mostly does not happen. Defence pays the dice in full, because our
 own garrisons cannot decline. Neutrals get their own number again — they always
-stand, and they never grow.
+stand, and they grow only when the host turns on neutral production, which the
+bot reads (`neutral_produces`).
 
 ## Determinism and purity
 
@@ -96,6 +98,17 @@ the runner discards. It is off by default and reads nothing.
 Third of eight overall (18% of all wins, behind knower and marshal at 22%), and
 it takes the head-to-head off `thinker`. No bot timeouts in any run at the
 150 ms budget.
+
+That reading is from 2026-09-09 and has not been re-run. Since then `actuary`
+and `evolved` have joined the roster, ahead of `thinker`; `claudebot` has become
+thinker's Claudebot stop (a legacy name that still plays); `marshal` and `knower`
+have been retuned; and `rusherplus`, and with it `rusherwire`, no longer
+over-asks while reinforcements are in flight. Read the table as history, not as
+a standing, and re-run the ladder to place the bot today. The rules have moved
+too: two launches down one lane in one turn now fly as one fleet, and a map can
+be drawn by hand (`setup.mode` `custom`), where a seat may start with several
+systems. The bot reads only `map`, so it should play there, but it has not been
+measured on one.
 
 ## What was tried and did not work
 

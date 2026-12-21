@@ -30,12 +30,16 @@ the rest are neutral (owner `0` — neutral is a real player, not an absence).
   `prod_progress + 1 >= production` defends with one more ship than it currently
   shows — size an attack against that, not against `ships` alone.
 - An order launches ships from one system you own along **one lane** to an
-  adjacent system. Ships leave the source immediately and are untouchable in
-  transit; they arrive `travel_turns` later and fight whatever is there.
+  adjacent system. Ships leave the source immediately and arrive
+  `travel_turns` later to fight whatever is there. By default they are
+  untouchable in transit; a host can turn on in-lane battles, where opposing
+  fleets that meet on a lane fight there.
 - Combat is a square law with dice: the bigger force usually wins and loses
   proportionally less, a defender may hold a multiplier, and a random jitter
   moves both sides a little. **Ties break to the defender**, and near-matched
-  forces annihilate each other and leave the system *neutral*.
+  forces annihilate each other and leave the system *neutral*. When several
+  owners land on one system in the same turn, the attackers fight each other
+  first, strongest pair first, and the survivor faces the garrison last.
 - **You win by owning every system.** A rival with no systems and nothing in
   transit is eliminated. There is no other victory condition, no points and no
   draw — which is why a bot that never attacks a rival cannot win at all. One
@@ -44,6 +48,13 @@ the rest are neutral (owner `0` — neutral is a real player, not an absence).
   unchanged board and nothing is applied until all have decided, so no opponent
   can react to your move this turn, and the order you list your own orders in
   never matters.
+- Bots see the **whole board**. Fog of war is only what a person's screen draws;
+  nothing in the engine or the bots consults it.
+- Maps are usually generated (`random` or `symmetric`), and each seat starts
+  with one system on the rim. A map can also be **drawn by hand**, where a seat
+  may start with several systems or a central one, lanes may cross, and
+  production and garrisons follow no pattern. Don't build a bot that assumes
+  any of the generated shape.
 
 ## Your job
 
@@ -75,10 +86,15 @@ silent about all of them:
 3. **Randomness only from `state.rng`.** It is a seeded `random.Random` with all
    the usual methods (`state.rng.random()`, `state.rng.choice(...)`). Never use
    the `random` module, the clock, files or the network: a seed has to reproduce
-   an entire match, and results are cached on that basis.
-4. **Don't ask for ships you don't have.** An over-large count is clamped to the
-   garrison at launch, so it "works" but not as you intended. Several orders may
-   leave one system; they apply in listed order, each deducting as it goes.
+   an entire match, and results are cached on that basis. Draw freely: every
+   seat decides from the same point in the stream and the engine puts it back
+   afterwards, so your draws cannot move another seat's choices, and combat dice
+   never come from it.
+4. **Don't ask for ships you don't have.** The engine quietly sends what the
+   system holds instead, so the bot fights with fewer ships than it priced the
+   attack at. Several orders may leave one system; they apply in listed order,
+   each deducting as it goes, and two down the same lane in one turn fly as one
+   fleet. Ships still in flight towards a system cannot leave it until they land.
 5. **Handle the empty board state.** Nearly every crash here is `min()` or
    `max()` over an empty sequence, or a division by a count that turned out to
    be zero. All of these really occur: a system you own with **0 ships** (you
@@ -125,11 +141,18 @@ Never call `ai.load_models()` from inside a bot, and read `ai.STRATEGIES` (if at
 all) inside `decide` rather than at import time — files load in sorted order, so
 the registry is incomplete while yours is importing.
 
+Keep `decide` fast: the browser build is single-threaded, and a slow turn
+freezes the page. A bot that searches should bound its work, and
+`models/README.md` describes the optional hooks for one that can't always be
+quick (`BUDGET_SCALE`, `setup_warning`, `decide_ms`). If one setting matters
+most to the person, it can become the bot's slider on the game's AI tab
+(`AUX_LABEL`, read from `ai_params.aux`; also in `models/README.md`).
+
 
 ## Start by asking
 
 Ask before writing anything. The person you are working for wants *their* bot,
-and the roster already has five bots that think alike (see the next section)
+and the roster already has four bots that think alike (see the next section)
 — your job is to get an idea out of them, not to fit them to the template at the
 bottom of this page.
 
@@ -144,66 +167,89 @@ bottom of this page.
 5. **Target choice.** The weakest neighbour, the richest (lowest `production`),
    or the one that opens the most lanes?
 6. **A signature idea** — the important one. Anything they want the bot to be
-   *known* for. If they have none, offer some of these, none of which any
-   existing bot does:
+   *known* for. If they have none, offer some of these. Each names how far the
+   roster has taken it, and none has been done in full:
 
    - **Solve the whole board at once.** Every bot in the roster but `actuary`
      decides system by system, in isolation. Treat a turn as one pool of ships
      against every target and allocate it globally — an assignment or flow
      problem rather than a loop. (`marshal` needed a whole extra phase to recover
      leftovers a global solve would never have created. `actuary` is a greedy
-     take on it, one launch at a time; an exact solve has not been tried.)
+     take on it, one launch at a time, and so is `severance`, the Rust example
+     bot in `bots/`, which buys targets best value per ship first from one pool;
+     an exact solve has not been tried.)
    - **Play the graph, not the fight.** Aim at articulation points and cut the
      enemy's territory in two; value a system for what it disconnects rather than
-     for its garrison.
+     for its garrison. `severance` scores exactly that, and the score measured
+     neutral: most turns it could afford one target or none, and a value cannot
+     rank a list of one. Making the graph pay is still open.
    - **Play the economy.** `production` is the only long-run resource. Rank
      strictly by output per ship invested, concede ground early, win late. Every
      current bot is military-first.
-   - **Know the score.** Every margin in the roster is a worst-case break-even,
-     and nothing in it knows whether it is winning. Take coin-flips when behind
-     and only certainties when ahead.
+   - **Know the score.** Nearly every margin in the roster is a worst-case
+     break-even. `evolved` weighs whether a rival is ahead, and `knower` at its
+     top stop plays for the quickest win once it is safely ahead. Nothing takes
+     coin-flips when behind and only certainties when ahead.
    - **Feint.** The built-in bots defend in proportion to the threat they can
-     see, so a visible build-up at one front pulls ships away from another. You
-     may model what an opponent is *likely* to do; you may not read another
-     bot's code.
-   - **Bring a trained policy.** Nothing stops weights learned offline from
-     being baked into the file as constants — only reading files or the network
-     *at decision time* is forbidden.
+     see, so a visible build-up at one front pulls ships away from another.
+     `knower` baits a rival, but only by running the rival's own code to check
+     it will bite. A feint built on what a rival is *likely* to do is untried.
+     You may model an opponent; you may not read another bot's code.
+   - **Bring a trained policy.** `evolved` ships weights trained offline and
+     `knower` a small fitted judge, but both only score moves a hand-written
+     menu proposes, and `evolved`'s scorer is at its ceiling for its inputs.
+     Richer inputs, or a policy that proposes its own moves, are untried.
+     Weights baked into the file as constants are fine; only reading files or
+     the network *at decision time* is forbidden.
 
    Say honestly whether their idea is reachable in one `decide` call that sees
-   only the current board: a plan spanning turns has to be re-derived from the
-   board each turn, because nothing is remembered between calls.
+   only the current board. A plan spanning turns has to be re-derived from the
+   board each turn: treat `decide` as having no memory. It is called on copies,
+   rewound boards and positions from other games, and the module is re-imported
+   between games, so anything kept in a global goes wrong in ways no test shows.
+   (`actuary` at its Learning stop does remember each rival, through a memo
+   keyed by the board's own history; that is too much for a first bot.)
 
 Then write the bot, keep their answers as named constants at the top, and say in
 a line or two what each does — they will want to tune them.
 
 ## What the incumbents already do — and where they are blind
 
-Seven bots ship with the game, and five of them are the same idea: *walk my
-systems, score the neighbours, launch when a margin is cleared.* Three are
-literally forks of one another. The measurements below are real and worth
-respecting — but they are measurements of **that** frame, and the frame is not
-the game. The newest, `actuary`, has no such loop: it projects every system's
-future, values the board in ships, and keeps whichever launch raises that value
-most. It tops the ladder at the default settings.
+Eight bots ship with the game: `heuristic` is built in, and seven are files in
+`models/`. Four of them are the same idea: *walk my systems, score the
+neighbours, launch when a margin is cleared.* Those are `heuristic`,
+`rusherplus`, `thinker` and `marshal`, which is thinker's planner made to
+commit. The measurements below are real and worth respecting — but they are
+measurements of **that** frame, and the frame is not the game. The others leave
+it in different directions:
 
-The evidence is `knower`, the strongest bot here, which searches by trying
-several candidate plans and keeping the best. Over 1128 contested decisions, the
-winner was its own four-phase plan only 54.8% of the time; the rest came from
-other, cruder policies it had borrowed as candidates. Its own docstring: *nearly
-a third of real decisions are moves knower's own four phases cannot express.*
-A third of the best available moves are outside the frame that every bot here
-shares.
+- `evolved` offers each system a menu of priced moves and picks among them with
+  weights trained offline.
+- `actuary` has no per-system loop: it projects every system's future, values
+  the board in ships, and keeps whichever launch raises that value most. It tops
+  the round-robin at the default settings.
+- `knower` runs each rival's own `decide` to read its orders before the engine
+  asks for them, then searches over candidate plans.
+- `chaotic` plays a different one of the others each turn, and is unranked.
+
+The evidence that the common frame is not the game is `knower` at its Search
+stop, which tries several candidate plans and keeps the best. Over 1128
+contested decisions, the winner was its own four-phase plan only 54.8% of the
+time; the rest came from other, cruder policies it had borrowed as candidates.
+Nearly a third of the best available moves were ones its own four phases could
+not express.
 
 So take these as the state of the art to beat, not as instructions:
 
-- **Send the surplus, not the break-even count.** The starter below wins 1 game
-  in 10 against the built-in if it launches exactly the price of a capture, and 6
-  in 10 if it sends everything spare — the square law barely punishes overkill,
-  and a system taken with two survivors is handed straight back.
+- **Send the surplus, not the break-even count.** The starter below wins 34% of
+  finished games against the built-in if it launches exactly the price of a
+  capture, and 53% if it sends everything spare — the square law barely
+  punishes overkill, and a system taken with two survivors is handed straight
+  back.
 - **Neutrals and rivals want different margins.** Folding both into one
   split-the-difference number cost 13 percentage points when tried. A neutral
-  garrison does not grow and nothing reinforces it; a rival's does both.
+  garrison does not grow (unless the host turns on neutral production) and
+  nothing reinforces it; a rival's does both.
 - **Most out-matched garrisons run away** — 86.7% of them evacuate rather than
   stand, so a large premium against bad dice on an *attack* buys a fight that
   mostly never happens. Your own garrisons cannot decline, so price *defence* in
@@ -212,14 +258,14 @@ So take these as the state of the art to beat, not as instructions:
   move a lane from ~1 turn to ~36. Never hardcode a distance or a "far away"
   threshold; read `state.travel_turns` and scale.
 - **Stalemate is the failure mode of caution.** Both sides produce
-  symmetrically, so a careful bot can hold forever without winning. Around 20%
-  unfinished games is normal between evenly matched bots; much more means yours
-  is not committing.
+  symmetrically, so a careful bot can hold forever without winning. The starter
+  below leaves about 1 game in 20 against `heuristic` unfinished at 600 turns;
+  many more than that means yours is not committing.
 
 ## One frame, worked: a starting point
 
-This is a real, tested bot — 57% against the built-in `heuristic` over 200 games,
-both seatings. It is the *common* frame, written out plainly, so treat it as
+This is a real, tested bot — 53% of finished games against the built-in
+`heuristic` over 200 games, both seatings. It is the *common* frame, written out plainly, so treat it as
 something to depart from once you have the person's answers. If their idea is one
 of the six above, most of this file is the wrong shape for it and you should
 write theirs instead; if their answers are refinements of aggression, reserve and
@@ -288,12 +334,17 @@ uv run python -m tests.sim --ladder --trials 20    # against the whole roster
 
 `check_bot` answers *is it valid*; only the ladder answers *is it good*. Use
 `--swap` or `--ladder` rather than a single game: both play every seating, so a
-result is not merely a report on which corner of the map is stronger. Beating
-`heuristic` is the first bar. The roster above it, weakest to strongest, is
-`rusherplus`, `thinker`, `evolved`, `marshal`, `actuary`, `knower`. Most have
-settings of their own (`--aux`, e.g. `--aux knower=3`): `thinker` at 0 is
-`claudebot`, below it; `actuary` at 3 (Hunt) and `knower` at 3 (Council) are the
-strongest of all. At their defaults, `actuary` beats `knower`.
+result is not merely a report on which corner of the map is stronger. The
+ladder records every game under `results/ladder/` as it finishes, so a run that
+is stopped picks up where it left off.
+
+Beating `heuristic` is the first bar (`rusherplus` sits below it). The bots
+above it, weakest to strongest, are `thinker`, `evolved`, `marshal`, `actuary`
+and `knower`. Most have settings of their own (`--aux`, e.g. `--aux knower=3`):
+`thinker` at 0 is Claudebot, between it and `heuristic`; `actuary` at 3 (Hunt)
+and `knower` at 3 (Council) are the strongest of all. That order is by each
+bot's strongest setting. At their defaults, `actuary` beats `knower`, and so do
+`marshal` and `evolved`.
 
 **Read the head-to-head grid, not just the ranking.** `--ladder` prints who beat
 whom, and a bot that finishes fifth overall while taking games off `marshal` is a
