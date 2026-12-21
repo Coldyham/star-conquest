@@ -101,6 +101,7 @@ records under `results/`; the argparse ones take `--help`, and each module docst
 | `bot_distance.py` | How differently bots play, by phase | bots.md |
 | `config_census.py`, `setup_sweep.py` | Which setups people play; whether the ranking moves there | bots.md |
 | `sweep.py` | Paired A/B of a bot's constants (`--arm NAME:K=V,...`, `--cell`) | bots.md, "Measuring a bot" |
+| `jitter_floor.py` | A bot without its `TUNED_SWING` floor at low jitter: against itself, or paired against `--vs` a rival; recorded and resumed | bots.md, "The floor at low jitter, re-measured" |
 | `fold_check.py` | A stop plays as the bot folded into it | bot-families.md |
 | `gen_bot_stops.py` | Regenerate the board's `bot-stops.mjs` | bot-families.md |
 | `win_turns.py` | Turns to win; `--label NEW --base OLD` pairs two trees | win-turns.md |

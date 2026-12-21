@@ -744,12 +744,23 @@ two seats, both seatings. Win rate is the unfloored copy's, of finished games:
 - **What this does not show.** It is self-play only: whether unfloored actuary
   also gains against marshal, evolved and knower is unmeasured, and the
   heuristic's reserve knobs are the warning that a self-play gain need not
-  survive the roster. knower was left out, because removing its floor during its
-  `decide` also changes how it prices its predictions of every rival.
+  survive the roster. knower was left out: the prototype patched `combat.edge_*`
+  for the whole call, which would also have unfloored knower's predictions of
+  every rival. The tool unfloors the bot's own module only, so knower can be
+  read against another bot; in knower self-play the unfloored copy still models
+  the floored one without its floor, since the two share a module.
 
-Records: `results/jitter_floor.jsonl` (gitignored). Shipping it would move
-actuary's play on every map below 0.10 jitter, and so its leaderboard bot rows
-(`tools/bot_rerun.py actuary`).
+These games were played with the wall-clock guards live, by a prototype of
+`tools/jitter_floor.py`; 18 of them (actuary, evolved and thinker, seeds 1-3,
+both seatings) replay identically under the tool with `--budget-scale 1`. The
+tool lifts the guards 100x by default, as the ladder does, and records under
+`results/jitter-floor/`. To regenerate the table, and to take the next step:
+
+    uv run python tools/jitter_floor.py --bot actuary --jitter 0 0.05 --seeds 1-150
+    uv run python tools/jitter_floor.py --bot actuary --vs marshal --jitter 0
+
+Shipping it would move actuary's play on every map below 0.10 jitter, and so
+its leaderboard bot rows (`tools/bot_rerun.py actuary`).
 
 ## Defender advantage and the AI (`ai._frontier_order`)
 
