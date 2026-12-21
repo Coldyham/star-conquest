@@ -36,7 +36,7 @@ against, are in [`campaign-fleets.md`](campaign-fleets.md). Split out of
   `settings.randomise_knobs` — the menu's dice, so never below a
   `settings.ROLL_FLOORS` entry (sight 0 is opt-in only), and a played config
   below one is never a node either; nor is a setup, rolled or played, that
-  fails `starts_in_time` (see "A node you can start on"); every symmetric node
+  fails `starts_in_time` or `lanes_fit` (see "A node you can start on"); every symmetric node
   rolls one of `mapgen.SYMMETRIC_LAYOUTS`, and a config's layouts are one family:
   "A config's layouts are one family"), and a ring of homes off the edge
   nodes `mapgen.peripheral_starts` picks, each with a second lane into the field
@@ -138,12 +138,13 @@ against neutrals of about 26: some 180 turns before a first capture. It was an
 earlier week's "?", played and posted, so it had joined the pool like any
 config. About 30% of "?" rolls fail the rule below.
 
-**The rule: a home's starting ships plus `FIRST_MOVE_TURNS` (10) turns of its
-production must match the average neutral garrison** (`campaign.starts_in_time`).
-The average is the one `config.garrison_for` deals over
-`config.PRODUCTION_WEIGHTS`, so the rule reads the setup alone and never
-builds a map: like a `ROLL_FLOORS` entry, `families` leaves a failing config
-out, and `_mystery` rolls its knobs again until they pass.
+**The rule: a home's first capture must be able to land within
+`FIRST_MOVE_TURNS` (10) turns** (`campaign.starts_in_time`): its starting ships
+plus its production until it launches must match the average neutral garrison,
+with the shortest lane still to fly. The average is the one
+`config.garrison_for` deals over `config.PRODUCTION_WEIGHTS`. Like a
+`ROLL_FLOORS` entry, `families` leaves a config out that fails on its sample
+boards, and every node is checked again on its own board (`deals_well`, below).
 
 - *Measured on the week of 2026-11-02:* it drops 3 of the pool's 95 families
   and 3 of the week's 16 nodes (the slow one, a "?" with 11 ships at turn 10
@@ -177,6 +178,28 @@ win. The daily's dealer already refused such a deal (`dealer.deal`).
   it chose by hand warn whatever the seed.
 - *Measured on the pool of 2026-12-09* (211 families): it drops one family and
   redraws about one seed in ten; ten weeks build in 2 s.
+
+**Nor may its lanes be too long to fly** (built 2026-12-21). Ships in transit
+are the same wait as ships still building, so the first capture above flies the
+shortest lane, and no lane may take longer than `MAX_LANE_TURNS` (20) turns
+(`campaign.lanes_fit`). The author's measure of a playable board: no lane over
+20 turns and some under 10. Cajal (2026-12-21) and the Knower node of
+2026-12-07 share a config whose lanes run 8 or 9 turns up to 19, about the
+limit; both still deal.
+
+- Lanes are read in turns at the starting ship speed (`campaign.lane_spread`,
+  off `settings.lane_lengths`): ship-speed growth is left out, since these are
+  the lanes the first moves meet. A config is judged on the menu's sample
+  boards, a node on its own board. A node turned symmetric or reseeded can
+  grow a long lane, so `deals_well` (starts in time, lanes fit, plays quickly)
+  is what `_quick_seed` and `_mystery` check on each seed.
+- *Measured on 400 "?" rolls* (sample boards): 2% fail the first capture once
+  the shortest lane is flown and 1% have a lane over 20 turns. Of the four weeks
+  to 2026-12-21, only Cajal and the 2026-12-07 node had a lane over 12 turns,
+  and both pass. Ten weeks build in 5 s, up from 3.6 s.
+- *Decided against: the median lane in the first-capture budget.* It rejected
+  4% of "?" rolls, and both Cajal and the 2026-12-07 node (median 14 turns),
+  which are playable.
 
 ## Field maps by size
 

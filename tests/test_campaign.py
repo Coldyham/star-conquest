@@ -400,6 +400,30 @@ SLOW_TURNS: dict[str, Any] = {
     "extra_edge_fraction": 0.45, "max_edge_length_frac": 0.35, "ship_speed_growth_pct": 1.85}
 
 
+def test_lanes_up_to_twenty_turns_with_one_short_enough_to_start_on_are_dealt():
+    """The 2026-12-07 node and Cajal (2026-12-21) share a config: lanes of 8 or
+    9 turns up to 19, about the longest a node should fly."""
+    for seed in (SLOW_TURNS["seed"], 20648504):
+        node = Settings.from_dict(dict(SLOW_TURNS, seed=seed))
+        assert campaign.lane_spread(node)[2] <= campaign.MAX_LANE_TURNS
+        assert campaign.starts_in_time(node) and campaign.lanes_fit(node)
+
+
+def test_a_config_whose_lanes_are_too_long_is_never_a_node():
+    """At 1.25 ly a turn its longest lane is 23 turns; at 1 ly no lane is
+    short enough to land a capture within ``FIRST_MOVE_TURNS``."""
+    plain = dict(SLOW_TURNS, ai_strategy=["heuristic"] * 5)
+    for speed, starts, fits in ((1.25, True, False), (1.0, False, False)):
+        node = Settings.from_dict(dict(plain, ship_ly_per_turn=speed))
+        assert (campaign.starts_in_time(node), campaign.lanes_fit(node)) == (starts, fits)
+        row = {"game_key": "k", "settings_json": dict(plain, ship_ly_per_turn=speed),
+               "seed": 1, "first_seen_at": "2026-09-01T00:00:00+00:00"}
+        assert campaign.families([row], START) == []
+    for seed in range(40):
+        for node in _graph(seed=seed)["nodes"]:
+            assert campaign.lanes_fit(Settings.from_dict(dict(node["settings"])))
+
+
 def test_a_seed_whose_bots_would_play_slowly_is_never_dealt():
     """Its random seats are judged on the seed: that one warns, and the config
     still deals on a seed whose bots don't."""
