@@ -145,9 +145,11 @@ def family_key(setup: dict) -> str:
     """A config's identity for choosing nodes: the setup minus seed, autoplay,
     mode and layout, so a config's random and symmetric versions, whatever their
     layout, share one family and the symmetric plays the week deals count toward
-    ``SYMMETRIC_SHARE``. Only used here, to pick; matching a node to its games
-    is ``sc_config_key``'s job."""
-    rest = {k: v for k, v in setup.items()
+    ``SYMMETRIC_SHARE``. Compared by value, after ``Settings.from_dict``, never
+    as posted: the page writes ``1`` where Python writes ``1.0``, and an older
+    token may carry keys a newer one prunes. Only used here, to pick; matching
+    a node to its games is ``sc_config_key``'s job."""
+    rest = {k: v for k, v in Settings.from_dict(dict(setup)).token_dict().items()
             if k not in ("seed", "autoplay", "mode", "challenge", "layout")}
     return json.dumps(rest, sort_keys=True, separators=(",", ":"))
 

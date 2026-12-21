@@ -215,14 +215,22 @@ deals well, it rolls afresh (`_question`). To make room, a week has 1 to 3 "?"
 nodes (`MYSTERY_MAX`, 2 before), so about 1.3 fresh rolls a week against 1.5.
 
 - *Measured on the pool for 2026-12-28* (227 families): 25 have every opponent
-  Random, against one with only some. 6 match a stored "?" node exactly, most
-  of the rest have 10 to 14 of the 14 Advanced knobs off their defaults, and
+  Random, against one with only some. 15 match a stored "?" node (6 before
+  `family_key` compared by value, below), 3 more are "?" nodes from before
+  seat 1 was dealt the default bot, most of the rest have 10 to 14 of the 14
+  Advanced knobs off their defaults (the menu's dice, likely), and
   about 4 look made by hand (1 or 2 knobs, first seen 24 Sep to 1 Oct); those
   are taken for a "?" too. Knobs off their defaults are no sign by themselves:
   plain families have as many, mostly from the dailies.
 - *Measured on 40 weeks dealt from that pool:* 13, 14 and 13 weeks with 1, 2
   and 3 "?" nodes; 27 of the 80 re-dealt; no rolled config on a plain node or
   home.
+- **`family_key` compares setups by value** (after `Settings.from_dict`), never
+  as posted. It compared the JSON text, so a node's setup as the worker wrote
+  it (Python's `3.0`, every key) missed the same setup as the page posted it
+  (`3`, pruned): 10 of the 25 failed to match their own "?" for that alone.
+  The pool held no duplicates (227 families either way), as all its rows come
+  from the page, but a config posted by both would have been two families.
 - This answers *flagging a config first dealt as a "?"*, decided against as a
   cure for slow nodes ("A node you can start on"). Slow nodes are now caught by
   `deals_well`, and the opponents mark a former "?" without a stored flag.

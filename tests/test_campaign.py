@@ -192,6 +192,16 @@ def test_there_are_one_to_three_mystery_nodes_and_only_in_the_field():
         assert all(n["kind"] == "field" for n in mystery)
 
 
+def test_a_family_is_its_setup_by_value_not_as_posted():
+    """The page posts ``3`` where Python writes ``3.0``, and an older token
+    carries every key a newer one prunes: one family either way."""
+    python = dict(SLOW_TURNS, ship_ly_per_turn=3.0, garrison_jitter=8.0)
+    page = dict(SLOW_TURNS, ship_ly_per_turn=3, garrison_jitter=8)
+    full = Settings.from_dict(dict(python)).to_dict()
+    assert campaign.family_key(python) == campaign.family_key(page) == campaign.family_key(full)
+    assert campaign.family_key(python) != campaign.family_key(dict(python, ship_ly_per_turn=2.5))
+
+
 def test_a_config_whose_every_opponent_is_random_was_rolled():
     assert campaign.rolled(dict(SLOW_TURNS))
     assert not campaign.rolled(Settings.defaults().token_dict())
