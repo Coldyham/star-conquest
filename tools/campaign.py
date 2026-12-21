@@ -60,7 +60,8 @@ HOMES_MIN, HOMES_MAX = 4, 12  # homes: last week's players + HOMES_SPARE, within
 HOMES_SPARE = 2
 FIELD_PER_HOME = 3            # field nodes per home: 12 to 36
 FIELD_PER_MOVE = 4            # a day adds a move per this many field nodes, rounded up
-MYSTERY_MIN, MYSTERY_MAX = 1, 2
+MYSTERY_MIN, MYSTERY_MAX = 1, 3
+REDEAL_CHANCE = 1 / 3         # a "?" re-deals a rolled family (`rolled`) rather than rolling afresh
 SYMMETRIC_SHARE = 0.2         # a config whose symmetric plays are under this share
 SYMMETRIC_CHANCE = 0.25       # ...of its random ones may appear symmetric instead
 HOME_ANGLES = range(45, 91, 5)  # degrees between a home's two lanes, which are equal in length
@@ -149,6 +150,16 @@ def family_key(setup: dict) -> str:
     rest = {k: v for k, v in setup.items()
             if k not in ("seed", "autoplay", "mode", "challenge", "layout")}
     return json.dumps(rest, sort_keys=True, separators=(",", ":"))
+
+
+def rolled(setup: dict) -> bool:
+    """Whether a config was most likely a "?" first: every opponent is Random
+    (seat 1, the player's, is dealt the default bot either way). Cajal
+    (2026-12-21) was one, the 2026-12-07 "?" again. Such a config is re-dealt
+    only as a "?" (`build_campaign`), never as a plain node or a home."""
+    settings = Settings.from_dict(dict(setup))
+    return all(settings.seat_strategy(seat) == RANDOM_STRATEGY
+               for seat in range(2, settings.players + 1))
 
 
 @dataclass
@@ -330,6 +341,19 @@ def _symmetric_layout(rng: random.Random) -> str:
     """How a symmetric node's sectors meet, any of ``mapgen.SYMMETRIC_LAYOUTS``
     alike, so the week shows them all rather than only the default hub."""
     return rng.choice(mapgen.SYMMETRIC_LAYOUTS)
+
+
+def _question(rerolled: list[Family], rng: random.Random,
+              taken: set[tuple[str, int]]) -> tuple[dict, int]:
+    """A "?" node: one of ``rerolled`` (`rolled` families) once in
+    ``REDEAL_CHANCE``, re-dealt on a fresh seed, or else (and whenever none
+    deals well) a fresh roll (`_mystery`)."""
+    if rerolled and rng.random() < REDEAL_CHANCE:
+        for _ in range(SEED_TRIES):
+            node = _from_family(rng.choice(rerolled), rng, taken)
+            if node is not None:
+                return node
+    return _mystery(rng, taken)
 
 
 def _mystery(rng: random.Random, taken: set[tuple[str, int]]) -> tuple[dict, int]:
@@ -544,11 +568,14 @@ def cut_nodes(n_field: int, lanes) -> set[int]:
 def build_campaign(start: dt.date, games: list[dict], active: int,
                    rng: random.Random) -> dict:
     """The week's graph, as stored in ``campaigns.graph``. Pure given its inputs.
-    Field maps are drawn within ``SIZE_BANDS``; homes from the whole pool."""
+    Field maps are drawn within ``SIZE_BANDS``; homes from the whole pool,
+    but for the configs a "?" re-deals (`rolled`)."""
     n_field, n_homes = field_count(active), home_count(active)
     pos, lanes, homes = _layout(n_field, n_homes, rng)   # before any build_state tunes config
 
-    pool = families(games, start)
+    everything = families(games, start)
+    rerolled = [family for family in everything if rolled(family.setup)]
+    pool = [family for family in everything if not rolled(family.setup)]
     # Every (mode, seed) on the board, whatever its config: stricter than per
     # config, and a million seeds make the difference moot.
     taken = {(str(row.get("settings_json", {}).get("mode", "random")), int(row["seed"]))
@@ -560,8 +587,10 @@ def build_campaign(start: dt.date, games: list[dict], active: int,
     mystery = set(rng.sample(open_field, count))
 
     # "?" nodes first, then the rest of the field within its size bands (the
-    # "?" ones count toward them), then the homes from the whole pool.
-    built: dict[int, tuple[dict, int]] = {index: _mystery(rng, taken) for index in sorted(mystery)}
+    # "?" ones count toward them), then the homes from the whole pool but the
+    # rolled families, which only a "?" deals.
+    built: dict[int, tuple[dict, int]] = {index: _question(rerolled, rng, taken)
+                                         for index in sorted(mystery)}
     limits = band_limits(n_field)
     counts = [0] * len(SIZE_BANDS)
     for index in mystery:

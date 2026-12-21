@@ -184,12 +184,38 @@ def test_every_node_deals_the_default_bot_to_the_players_seat():
             assert setup.ai_strategy[1] == expected
 
 
-def test_there_are_one_or_two_mystery_nodes_and_only_in_the_field():
+def test_there_are_one_to_three_mystery_nodes_and_only_in_the_field():
     for seed in range(5):
         graph = _graph(seed=seed)
         mystery = [n for n in graph["nodes"] if n["mystery"]]
         assert campaign.MYSTERY_MIN <= len(mystery) <= campaign.MYSTERY_MAX
         assert all(n["kind"] == "field" for n in mystery)
+
+
+def test_a_config_whose_every_opponent_is_random_was_rolled():
+    assert campaign.rolled(dict(SLOW_TURNS))
+    assert not campaign.rolled(Settings.defaults().token_dict())
+    one = Settings.defaults()
+    one.ai_strategy[1:3] = ["random", "thinker"]
+    one.players = 3
+    assert not campaign.rolled(one.token_dict())
+
+
+def test_a_rolled_config_is_re_dealt_only_as_a_mystery_node():
+    """Cajal was a "?" dealt again as a plain node: a config with every
+    opponent Random is now dealt only through a "?" slot, sometimes."""
+    rolled = dict(SLOW_TURNS)
+    rolled.pop("seed")
+    row = {"game_key": "r", "settings_json": dict(rolled, seed=5),
+           "seed": 5, "first_seen_at": "2026-09-01T00:00:00+00:00"}
+    key = campaign.family_key(rolled)
+    redealt = 0
+    for seed in range(30):
+        for node in _graph(games=GAMES + [row], seed=seed)["nodes"]:
+            if campaign.family_key(node["settings"]) == key:
+                assert node["mystery"] and node["kind"] == "field"
+                redealt += 1
+    assert redealt > 0
 
 
 def test_hand_drawn_and_too_new_configs_are_never_picked():
