@@ -202,9 +202,9 @@ bot here also floors its ask at `target.ships + 1`.
 If your margins were tuned at one jitter, pass that swing as `min_swing`
 (`combat.edge_attacking(1.1 / 0.9)`) and a gentler setting can no longer thin
 them below the figure you measured, while a wilder one still widens them. Every
-bot in this folder that prices a fight does exactly that — see `TUNED_SWING` in
-any of them. It is the safe choice for margins fitted as fixed numbers; a bot
-that works out its margins from the board may do better pricing the real jitter
+bot in this folder that prices a fight does exactly that (see `TUNED_SWING` in
+any of them) except `actuary.py`. It is the safe choice for margins fitted as fixed numbers; a bot
+that works out its margins from the board may do better pricing the real jitter, as actuary does
 (`docs/design/bots.md`, "The floor at low jitter, re-measured").
 
 ## Predicting the other seats

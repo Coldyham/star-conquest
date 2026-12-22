@@ -27,10 +27,9 @@ makes pricing hundreds of candidates a turn affordable.
 **Fights are priced against us, but only the verdict.** Who wins a fight that
 involves us is decided at the worst roll: our side low, theirs high, the holder
 of the system with the defender advantage, and a strike must outnumber the
-garrison. Both halves come out of `combat.edge_attacking`/`edge_defending` with
-the jitter half floored at `TUNED_SWING`, as the roster rule requires (at
-jitter 0 actuary measured 60% against itself without the floor, self-play only:
-[`bots.md`](bots.md), "The floor at low jitter, re-measured"). What we
+garrison. Both halves come out of `combat.edge_attacking`/`edge_defending` at
+the live jitter, with no `TUNED_SWING` floor: the one bot measured better without
+it ([`bots.md`](bots.md), "The floor at low jitter, re-measured"). What we
 *keep* when we win is the nominal roll's survivors. See "Pricing the survivors
 at the worst roll" below for why.
 

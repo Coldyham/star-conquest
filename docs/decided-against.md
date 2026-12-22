@@ -163,6 +163,7 @@ nor rejected are in [`open.md`](open.md); the file index is
 ## bots.md (The roster)
 - bots.md · Raw-count attack margins: the AI stops expanding. A defender-advantage ceiling of 2.0: hard stalemates. *Defender advantage and the AI.*
 - bots.md · Capping the break-even edge to win back high-jitter results: that would reintroduce the bug. *Break-even margins.*
+- bots.md · Dropping the `TUNED_SWING` floor from evolved (36% against itself at jitter 0), Claudebot (13%), marshal or thinker (level). *The floor at low jitter, re-measured.*
 - bots.md · A shallower search for the offline bot column instead of a bigger budget: not reproducible. *Replaying a bot for the leaderboard.*
 - bots.md · apprentice, an evaluator learned from data: evolved (CMA-ES-trained weights over priced moves) and Council's learned judge already cover it. *New bot families (proposed 2026-10-05).*
 - bots.md · Leaving the replayed seat flagged human to match the Watch link: a handicap. Superseded by stored replays. *Replaying a bot for the leaderboard.*

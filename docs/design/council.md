@@ -606,3 +606,8 @@ screen.
   it holds at 95210 t19 (was 9 sent) and takes 95208 t16 with 14 (was 8).
   `test_the_traps_rebuild_the_strikes_council_really_sent` pins the new
   strikes. Which change did it is not separated.
+  *2026-12-22, actuary without its swing floor:* these games are at jitter 0.06,
+  so the actuary Council borrows plans differently there. It now sends 5 at
+  95208 t16 and loses it (was 13, taken): 5 of the six lost. Over 300 paired
+  games at jitter 0 Council was level (`bots.md`, "The floor at low jitter,
+  re-measured").

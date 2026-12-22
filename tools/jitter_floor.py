@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """A bot with its `TUNED_SWING` floor against itself without it, at low jitter.
 
-    uv run python tools/jitter_floor.py --bot actuary --jitter 0 0.05 --seeds 1-150
-    uv run python tools/jitter_floor.py --bot actuary --vs marshal --jitter 0
+    uv run python tools/jitter_floor.py --bot knower --jitter 0 0.05 --seeds 1-150
+    uv run python tools/jitter_floor.py --bot knower --vs marshal --jitter 0
     uv run python tools/jitter_floor.py --report
 
-Every bot that prices a fight floors the jitter half of `combat.edge_*` at the
+Every bot that prices a fight, but actuary, floors the jitter half of `combat.edge_*` at the
 swing its margins were fitted at (`TUNED_SWING`), so below the default jitter it
 prices as if the dice were still at 0.10. The unfloored copy sets every
 `*TUNED_SWING` in the bot's own module to 1.0 for the length of its own `decide`
@@ -165,7 +165,7 @@ def _seeds(spec: str) -> range:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("--bot", default="actuary", help="the bot whose floor comes off")
+    ap.add_argument("--bot", default="knower", help="the bot whose floor comes off")
     ap.add_argument("--aux", type=float, default=None,
                     help="its stop (both copies); default its default")
     ap.add_argument("--vs", default=SELF,
