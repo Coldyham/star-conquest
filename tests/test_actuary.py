@@ -494,3 +494,14 @@ def test_greedy_and_hunt_have_no_backyard_floor(ac):
     assert greedy.front_value == greedy._front_values()
     hunt = ac._Ledger(state, 1, field=True, hunt=True)
     assert hunt.front_value == hunt._pull()
+
+
+@pytest.mark.parametrize("jitter", [0.0, 0.05, 0.10, 0.20])
+def test_the_ledger_prices_the_live_jitter_with_no_floor(ac, jitter):
+    """The rest of the roster floors the swing at the 0.10 its pads were fitted at.
+    actuary measured better without (docs/design/bots.md, "The floor at low
+    jitter, re-measured"), so a gentler setting must reach its verdicts."""
+    config.COMBAT_JITTER, config.DEFENDER_ADVANTAGE = jitter, 1.2
+    ledger = ac._Ledger(_state(), 2)
+    assert ledger.swing == pytest.approx((1 + jitter) / (1 - jitter))
+    assert ledger.advantage == pytest.approx(1.2)
