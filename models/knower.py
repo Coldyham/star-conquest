@@ -125,9 +125,9 @@ IS_ORACLE = True
 # over `combat`'s live break-even edge and the absolutes floor it, so a fight is
 # priced against the jitter and defender-advantage actually in force — at their
 # defaults the tuned figures win and every number here is what it always was.
-# `TUNED_SWING` is the floor in the other direction: a gentler jitter than these
-# were fitted at cannot thin them either.
-TUNED_SWING = 1.1 / 0.9
+# Unlike thinker there is no swing floor: below 0.10 jitter knower measured level or
+# better at every stop pricing the real one (docs/design/bots.md, "The floor at low
+# jitter, re-measured").
 DEFEND_PAD = 0.05
 NEUTRAL_PAD = 0.05
 NEAR_PAD = 0.02
@@ -264,7 +264,7 @@ def _posture() -> Posture:
     played on any setting of. Every margin here is floored at the break-even
     multiple for its side of the fight, so a `POSTURE_VARIANTS` override is the
     only way to end up below it, and that at least is deliberate."""
-    attack, defend = combat.edge_attacking(TUNED_SWING), combat.edge_defending(TUNED_SWING)
+    attack, defend = combat.edge_attacking(), combat.edge_defending()
     return Posture(
         reserve_floor=RESERVE_FLOOR,
         frontier_guard=FRONTIER_GUARD,

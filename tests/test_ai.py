@@ -290,12 +290,11 @@ def _decisions(state, pid, fn):
 
 
 # Always a Search, which plays fights out at the real jitter, so its plan follows
-# the jitter by design (as knower's does at aux 2; knower is checked at Predict).
+# the jitter by design.
 _ROLLS_OUT_FIGHTS = {"council"}
-# Unfloored on purpose: actuary's ledger projects what the others' pads cover, and
-# it wins more pricing the real jitter (docs/design/bots.md, "The floor at low
-# jitter, re-measured").
-_PRICES_THE_LIVE_JITTER = {"actuary"}
+# Unfloored on purpose: actuary and knower win more pricing the real jitter
+# (docs/design/bots.md, "The floor at low jitter, re-measured").
+_PRICES_THE_LIVE_JITTER = {"actuary", "knower"}
 
 
 def test_a_gentler_jitter_never_thins_a_tuned_margin():

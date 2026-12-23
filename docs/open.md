@@ -40,6 +40,7 @@ ships or is dropped, delete its line here (and add it to
 - knower.md · Bait openings at Search (a wall between two rivals emptied): a lean on screening seeds; confirm on fresh seeds and read at Council. *Baiting in a free-for-all.*
 - knower.md · Not built: the remnant strike, and a person's launch folded in as uncertain. *Pile-ups under the garrison-fights-last rule.*
 - council.md · Closing the middle-game gap to people on the posted maps. *Against the posted maps and the people who posted them.*
+- council.md · Whether Council's thinner strikes below 0.10 jitter, since the swing floor went, cost it against people: it now loses all six recorded traps (was four), while beating its floored self 56%. Three-seat games without the floor are unmeasured too. *Built, measured, dropped* (the traps); bots.md, *The floor at low jitter, re-measured*.
 - hunter.md · Where Hunt does not win (knower at Search); why the field costs on slow boards with the look-ahead; hunter's knobs not re-swept on the field. *Open.*
 - field.md · A capture's income discounted by the balance: level with the shipped field at 60 seeds. *Built, measured, dropped.*
 - marshal-pricing.md · A higher `RELIEF_IN_FLIGHT` weight against people, and council/knower's `_blind` model of a person. *A fleet landing next door is relief too.*
@@ -48,7 +49,6 @@ ships or is dropped, delete its line here (and add it to
 - marshal-cma.md · A second CMA run from what shipped (it had not converged; `DEFEND_PAD` below 0, `OVERWHELM` and both pads on their bounds); free-for-alls and defender-advantage cells in training. *What this says about tuning marshal.*
 - win-turns.md · marshal: the land-grab relay, a counter-punch the turn after a garrison leaves, three-seat stalls; `FEED` 20 if the roster moves; the full ladder not re-run. *What is left*, *A second round, nothing shipped.*
 - actuary.md · Variance-seeking while behind on both income and ships (unmeasured). *Behind on income, ahead on ships.*
-- bots.md · knower without its `TUNED_SWING` floor below 0.10 jitter: better at Predict (29% from 21% against marshal, z +3.9) and Search (57% from 47% against actuary, z +2.6) on fresh seeds at jitter 0; 0.05, Council and three seats unmeasured, and shipping it moves knower's bot rows. The author's call. *The floor at low jitter, re-measured (2026-12-21).*
 - learner.md · Whether the failed gate is a power problem, and a strike curve that tells the bots apart. *The gate.*
 - learning.md · Improving Learning's memory against people (it stays; dropping it is decided against). A win rate still waits on lost games (`game_logs`, *Share replays*); positions are measured by `tools/learning_humans.py`. *Memory off: the prior alone*, *The posted games against Learning.*
 - learning.md · Three arms left from the posted games: the pressed row, the stake of a system actuary empties, and measuring against people's lost games (take-backs are now in the log, `"rewound"`). *What to try next.*

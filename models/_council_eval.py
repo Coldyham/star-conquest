@@ -92,7 +92,8 @@ def _seats(state) -> dict[int, _Seat]:
     return seats
 
 
-# knower's TUNED_SWING (1.1 / 0.9). A gentler jitter must not move the plan.
+# The jitter every training game was played at: a floor, so the judge is never
+# asked about a gentler one than it saw.
 TUNED_JITTER = 0.10
 
 
