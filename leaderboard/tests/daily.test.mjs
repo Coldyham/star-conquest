@@ -6,7 +6,7 @@ import test from "node:test";
 
 import handler, { askedDay, askedKind, askedResult } from "../netlify/functions/daily.mjs";
 import {
-  addDays, addMonths, bestOnTheDay, dailyMark, dayNumber, dayParam, numberPrefix, monthWeeks, opponents, parDays, parNote, playerDays, playerStreaks,
+  addDays, addMonths, bestOnTheDay, dailyMark, dayNumber, dayParam, numberPrefix, monthWeeks, opponents, parDays, parNote, playerBestDays, playerDays, playerStreaks,
   postedOn, resultLine, shortDate, standings, streaks, validDay, weekDays, weekdayOf,
 } from "../js/daily.mjs";
 
@@ -198,6 +198,24 @@ test("a player's streaks are counted per kind, mended and true", () => {
   const both = [{ game_key: "p31", hand: 1, submitted_at: "2026-11-02T09:00:00Z" },
     { game_key: "p31", hand: 1, submitted_at: "2026-10-31T09:00:00Z" }];
   assert.equal(playerDays(both, games).puzzle.get("2026-10-31"), "day");
+});
+
+test("a day's best human score is crowned, alone or tied", () => {
+  const games = ["a", "b", "c", "d"].map((k, i) => ({ game_key: k, day: `2026-11-0${i + 1}`, kind: "puzzle" }));
+  games.push({ game_key: "m", day: "2026-11-01", kind: "board" });
+  const row = (game_key, user_id, turns, lost, hand = 1) =>
+    ({ game_key, user_id, user_name: `u${user_id}`, turns, lost, hand, submitted_at: "2026-11-05T00:00:00Z" });
+  const field = [
+    row("a", 1, 9, 3), row("a", 1, 7, 3), row("a", 2, 7, 4), // theirs alone, by ships
+    row("b", 1, 7, 3), row("b", 2, 7, 3), // tied
+    row("c", 1, 7, 3), row("c", 2, 6, 9), // beaten
+    row("d", 1, 7, 3), row("d", 2, 5, 0, 0), // a rival autoplayed through doesn't count
+    row("m", 2, 7, 3), row("elsewhere", 1, 1, 0),
+  ];
+  const best = playerBestDays(1, games, field);
+  assert.deepEqual([...best.puzzle], [["2026-11-01", "best"], ["2026-11-02", "tied"], ["2026-11-04", "best"]]);
+  assert.equal(best.board.size, 0);
+  assert.equal(playerBestDays(1, [], []).puzzle.size, 0);
 });
 
 test("par days read as solid gold, or striped for the turns alone", () => {

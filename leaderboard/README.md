@@ -888,7 +888,8 @@ test bot within a turn cap that grows from 80 to 110.
 ## Badges
 
 A player card for one name (`user.html?u=…`) opens with its running daily streaks (puzzle and board, counted as
-the daily pages count them, `daily.mjs`'s `playerStreaks`), then its badges: one-off
+the daily pages count them, `daily.mjs`'s `playerStreaks`; a day whose best human score is theirs, alone or tied, wears a
+crown, `playerBestDays`), then its badges: one-off
 milestones, most of them pointing at a part of the game the player hasn't tried
 yet. A locked badge stays on the card with what earns it, which is the point.
 

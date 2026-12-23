@@ -1355,6 +1355,32 @@ button.streak-week:active:not(:disabled) { transform: none; box-shadow: none; }
 .pip.future, .pip.none { border: 1px solid #1a1f36; }
 .wk-day .pip.is-today { outline: 1px solid var(--cyan); outline-offset: 2px; }
 
+/* A day whose best human score is this player's, alone or tied: a small crown,
+   in the middle of a pip and the corner of a calendar day. */
+.pip.crowned, .cal-day.crowned { position: relative; }
+.pip.crowned::after, .cal-day.crowned::after {
+  content: "";
+  position: absolute;
+  width: 0.8rem;
+  height: 0.55rem;
+  background: #05070f;
+  clip-path: polygon(0 15%, 27% 50%, 50% 0, 73% 50%, 100% 15%, 88% 100%, 12% 100%);
+}
+.pip.crowned::after { inset: 0; margin: auto; }
+.cal-day.crowned::after { top: 0.15rem; right: 0.15rem; width: 0.65rem; height: 0.45rem; }
+.cal-day.later.crowned::after { top: 0.05rem; right: 0.05rem; }
+/* On a phone the corner is tight: keep clear of the day's number. */
+@media (max-width: 30rem) {
+  .cal-day.crowned::after { top: 0.1rem; right: 0.1rem; width: 0.5rem; height: 0.35rem; }
+  .cal-day.later.crowned::after { top: 0; right: 0; }
+}
+/* The dark stripe lightens under the crown, as the calendar's does. */
+.pip.day.par-turns.crowned { background: repeating-linear-gradient(135deg, var(--gold) 0 4px, #c9a22a 4px 8px); }
+.pip.later.crowned::after, .cal-day.later.crowned::after { background: var(--green); }
+.pip.later.par.crowned::after, .pip.later.par-turns.crowned::after,
+.cal-day.later.par.crowned::after, .cal-day.later.par-turns.crowned::after,
+.pip.crown-key::after { background: var(--gold); }
+
 .streak-cal { margin: 0.5rem 0 0.4rem; padding: 0.6rem; border: 1px solid var(--line); background: #05070f; }
 .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
 .cal-month { font-family: var(--display); font-size: 0.75rem; line-height: 1.8; color: var(--cyan); text-transform: uppercase; }
