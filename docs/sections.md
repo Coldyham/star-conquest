@@ -174,9 +174,12 @@ line gives only the verdict. Ideas that lost are in
 - bots.md · **The first census and setup sweep off the live board (2026-09).** People mostly play the middle regime.
 - bots.md · **Replaying a bot for the leaderboard.** Best profile, not menu default; guards lifted 100x (`BUDGET_SCALE`), and for a player who ticks *Let the bots take their time* (`ai.PATIENT_SCALE`); the seat-flag incident.
 - bots.md · **Break-even margins and the roster back-port.** `min_swing` floors; clearing the edge is not a capture; the honest margin's cost at high jitter is correct.
-- bots.md · (same section, continued) *The floor at low jitter, re-measured (2026-12-21).* actuary shipped without it (76% from 65% against marshal at jitter 0); knower too (57% from 47% at Search against actuary; Council 56% against its floored self); evolved and Claudebot need it; marshal and thinker level.
 - bots.md · **Defender advantage and the AI** (`ai._frontier_order`). Margins against the effective garrison; the slider caps at 1.5 for stalemates.
 - bots.md · **Rules in full:** `AiParams.aux`, the one bot-defined knob; the `tests/sim` harness; per-seat AI and pricing a fight.
+
+## jitter-floor.md: the swing floor below 0.10 (split from bots.md)
+- jitter-floor.md · **Self-play, against the roster, the other bots, knower two ways.** actuary shipped without it (76% from 65% against marshal at jitter 0); knower too (57% from 47% at Search against actuary; Council 56% against its floored self); evolved and Claudebot need it; marshal and thinker level.
+- jitter-floor.md · **Three and four seats.** Level among fixed rivals; actuary and Predict still beat their floored selves; Search not settled.
 
 ## external-bots.md (split from bots.md)
 - external-bots.md · **The in-app bot maker: built, measured, not merged.** Branch `bot-maker`, PR #20; why it is decided against.

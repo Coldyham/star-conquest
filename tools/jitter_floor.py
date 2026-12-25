@@ -23,8 +23,7 @@ Two seats; the cell is `--nodes` (24 by default, as the first reading) at each
 `--jitter`. The bots' wall-clock guards are lifted (`--budget-scale`, 100 as in
 the ladder), so no move depends on the machine. Each game is one JSON line in
 `results/jitter-floor/games.jsonl`, written as it finishes; a rerun plays only
-the games not yet there. Findings: docs/design/bots.md, "The floor at low
-jitter, re-measured".
+the games not yet there. Findings: docs/design/jitter-floor.md.
 """
 
 from __future__ import annotations

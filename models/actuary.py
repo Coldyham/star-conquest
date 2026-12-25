@@ -331,7 +331,7 @@ class _Ledger:
         # out of them: no constant stands in for either slider. Unlike the rest of
         # the roster there is no swing floor: the ledger projects production and
         # relief itself, so no margin here is a pad a gentler jitter could thin
-        # (docs/design/bots.md, "The floor at low jitter, re-measured").
+        # (docs/design/jitter-floor.md).
         attack, defend = combat.edge_attacking(), combat.edge_defending()
         self.swing, self.advantage = math.sqrt(attack * defend), math.sqrt(attack / defend)
         self.rivals = [p.id for p in state.players.values()

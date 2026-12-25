@@ -126,8 +126,8 @@ IS_ORACLE = True
 # priced against the jitter and defender-advantage actually in force — at their
 # defaults the tuned figures win and every number here is what it always was.
 # Unlike thinker there is no swing floor: below 0.10 jitter knower measured level or
-# better at every stop pricing the real one (docs/design/bots.md, "The floor at low
-# jitter, re-measured").
+# better at every stop pricing the real one
+# (docs/design/jitter-floor.md).
 DEFEND_PAD = 0.05
 NEUTRAL_PAD = 0.05
 NEAR_PAD = 0.02

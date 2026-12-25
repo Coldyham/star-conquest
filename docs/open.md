@@ -40,7 +40,8 @@ ships or is dropped, delete its line here (and add it to
 - knower.md · Bait openings at Search (a wall between two rivals emptied): a lean on screening seeds; confirm on fresh seeds and read at Council. *Baiting in a free-for-all.*
 - knower.md · Not built: the remnant strike, and a person's launch folded in as uncertain. *Pile-ups under the garrison-fights-last rule.*
 - council.md · Closing the middle-game gap to people on the posted maps. *Against the posted maps and the people who posted them.*
-- council.md · Whether Council's thinner strikes below 0.10 jitter, since the swing floor went, cost it against people: it now loses all six recorded traps (was four), while beating its floored self 56%. Three-seat games without the floor are unmeasured too. *Built, measured, dropped* (the traps); bots.md, *The floor at low jitter, re-measured*.
+- council.md · Whether Council's thinner strikes below 0.10 jitter, since the swing floor went, cost it against people: it now loses all six recorded traps (was four), while beating its floored self 56%. *Built, measured, dropped* (the traps); jitter-floor.md, *knower, two ways*.
+- jitter-floor.md · Whether knower Search is worse without its swing floor at four seats, jitter 0: 45% against its floored self on 75 seeds (z -1.57), within chance of level. *Three and four seats*.
 - hunter.md · Where Hunt does not win (knower at Search); why the field costs on slow boards with the look-ahead; hunter's knobs not re-swept on the field. *Open.*
 - field.md · A capture's income discounted by the balance: level with the shipped field at 60 seeds. *Built, measured, dropped.*
 - marshal-pricing.md · A higher `RELIEF_IN_FLIGHT` weight against people, and council/knower's `_blind` model of a person. *A fleet landing next door is relief too.*

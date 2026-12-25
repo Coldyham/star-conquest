@@ -293,7 +293,7 @@ def _decisions(state, pid, fn):
 # the jitter by design.
 _ROLLS_OUT_FIGHTS = {"council"}
 # Unfloored on purpose: actuary and knower win more pricing the real jitter
-# (docs/design/bots.md, "The floor at low jitter, re-measured").
+# (docs/design/jitter-floor.md).
 _PRICES_THE_LIVE_JITTER = {"actuary", "knower"}
 
 

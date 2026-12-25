@@ -65,6 +65,7 @@ grows past that, split it by topic and update this page and `sections.md`.
 | [`design/par.md`](design/par.md) | The par search (a local check) and the `verify_scores` gap it exposed |
 | [`design/seat-play.md`](design/seat-play.md) | Games played by hand against marshal and actuary, and what they taught |
 | [`design/bots.md`](design/bots.md) | The roster as a whole: measurement method, bot distance, proposed families, the parameter space, real-game positions, the bot column's replays, break-even margins, defender advantage |
+| [`design/jitter-floor.md`](design/jitter-floor.md) | Which bots need the `TUNED_SWING` floor below 0.10 jitter: two seats, three and four |
 | [`design/external-bots.md`](design/external-bots.md) | The in-app bot maker (not merged) and bots that aren't Python |
 | [`design/bot-families.md`](design/bot-families.md) | One bot per family, variants as stops of its knob; folds, legacy names, `AUX_OVER` |
 | [`design/ladder.md`](design/ladder.md) | **The current roster ladder**: how and when to re-run it, why `LADDER_ORDER` differs, earlier readings |
@@ -101,7 +102,7 @@ records under `results/`; the argparse ones take `--help`, and each module docst
 | `bot_distance.py` | How differently bots play, by phase | bots.md |
 | `config_census.py`, `setup_sweep.py` | Which setups people play; whether the ranking moves there | bots.md |
 | `sweep.py` | Paired A/B of a bot's constants (`--arm NAME:K=V,...`, `--cell`) | bots.md, "Measuring a bot" |
-| `jitter_floor.py` | A bot without its `TUNED_SWING` floor at low jitter: against itself, or paired against `--vs` a rival; recorded and resumed | bots.md, "The floor at low jitter, re-measured" |
+| `jitter_floor.py` | A bot without its `TUNED_SWING` floor at low jitter: against itself, or paired against `--vs` a rival; recorded and resumed | jitter-floor.md |
 | `fold_check.py` | A stop plays as the bot folded into it | bot-families.md |
 | `gen_bot_stops.py` | Regenerate the board's `bot-stops.mjs` | bot-families.md |
 | `win_turns.py` | Turns to win; `--label NEW --base OLD` pairs two trees | win-turns.md |

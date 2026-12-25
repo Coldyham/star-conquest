@@ -450,7 +450,7 @@ already resolve simultaneously. The rationale for each rule is in
   never a constant**, with the jitter half floored at its `TUNED_SWING`, and
   floors its ask at `target.ships + 1`. (The floor suits margins fitted as
   absolutes; actuary and knower measured better without it and have none:
-  `docs/design/bots.md`, "The floor at low jitter, re-measured".) Margins compare against the *effective*
+  `docs/design/jitter-floor.md`.) Margins compare against the *effective*
   garrison (`ai._frontier_order` multiplies by `DEFENDER_ADVANTAGE`).
   `marshal._enemy_margin` deliberately carries the advantage half and none of
   the jitter half — read `docs/design/marshal-pricing.md`, "Garrisons run away",

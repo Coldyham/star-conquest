@@ -29,7 +29,7 @@ involves us is decided at the worst roll: our side low, theirs high, the holder
 of the system with the defender advantage, and a strike must outnumber the
 garrison. Both halves come out of `combat.edge_attacking`/`edge_defending` at
 the live jitter, with no `TUNED_SWING` floor: it measured better without
-it, as knower did ([`bots.md`](bots.md), "The floor at low jitter, re-measured"). What we
+it, as knower did ([`jitter-floor.md`](jitter-floor.md)). What we
 *keep* when we win is the nominal roll's survivors. See "Pricing the survivors
 at the worst roll" below for why.
 

@@ -609,8 +609,7 @@ screen.
   *2026-12-22, actuary without its swing floor:* these games are at jitter 0.06,
   so the actuary Council borrows plans differently there. It now sends 5 at
   95208 t16 and loses it (was 13, taken): 5 of the six lost. Over 300 paired
-  games at jitter 0 Council was level (`bots.md`, "The floor at low jitter,
-  re-measured").
+  games at jitter 0 Council was level (`jitter-floor.md`).
   *2026-12-23, knower without its floor:* all six lost. It strikes thinner at
   800967 t14 (3, was 7) and 95207 t7 (5, was 11), and strikes at 95210 t19 (13,
   was held). Without the floor Council won 56% of 400 games against its floored

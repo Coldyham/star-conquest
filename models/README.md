@@ -206,7 +206,7 @@ bot in this folder that prices a fight does exactly that (see `TUNED_SWING` in
 any of them) except `actuary.py` and
 `knower.py`. It is the safe choice for margins fitted as fixed numbers; a bot
 that works out its margins from the board may do better pricing the real jitter, as actuary does
-(`docs/design/bots.md`, "The floor at low jitter, re-measured").
+(`docs/design/jitter-floor.md`).
 
 ## Predicting the other seats
 
