@@ -673,7 +673,8 @@ Two properties the API has to hold for a bot pulling it in:
 * **A knob can only ever *raise* a margin above the figure the bot was tuned at,
   never thin it.** `min_swing` floors the jitter half of the edge (not the
   advantage half) at the swing a margin was fitted against; every bot in
-  `models/` passes its own `TUNED_SWING = 1.1 / 0.9`. Skipping this is a real
+  `models/` that prices a fight, but actuary and knower, passes its own
+  `TUNED_SWING = 1.1 / 0.9`. Skipping this is a real
   regression, not a theoretical one: measured pre-floor, claudebot at
   `COMBAT_JITTER = 0.0` scored 8% (2-24, 34 unresolved) against its own
   pre-back-port self, 60 games, 24 nodes, both seatings — a gentler-than-default
@@ -682,8 +683,8 @@ Two properties the API has to hold for a bot pulling it in:
   for all three bots — by construction, since a floored bot below 0.10 prices
   exactly as it does at 0.10, so those nulls show the floor restores the old
   play, not that the old play is best. The rule is a safe default for margins
-  fitted as absolutes, and is not true of every bot: see "The floor at low
-  jitter, re-measured (2026-12-21)" below. `rusherplus` never calls the edge,
+  fitted as absolutes, and is not true of every bot: see
+  [`jitter-floor.md`](jitter-floor.md). `rusherplus` never calls the edge,
   so it has no `TUNED_SWING`.
 * **Clearing the edge is not a promise of capture.** It only guarantees the
   defender loses the worst roll; near-matched forces can still round to zero
@@ -715,52 +716,9 @@ marshal's own head-to-head numbers move too, now that its rivals are no longer
 handicapped by the stale constant — see the re-measured full-roster ladder in
 [`ladder.md`](ladder.md).
 
-### The floor at low jitter, re-measured (2026-12-21)
-
-The September claudebot reading was taken as a law for the roster. Re-measured
-on today's bots, it holds for some and not others. Each bot played itself with
-the floor removed (`combat.edge_*` called at `min_swing=1.0` for that seat's
-`decide` only, so it prices the real jitter), at `COMBAT_JITTER = 0`, 24 nodes,
-two seats, both seatings. Win rate is the unfloored copy's, of finished games:
-
-    bot        seeds     unfloored wins     z      timeouts
-    marshal    1-50      50/100   50%     +0.00       0
-    thinker    1-50      48/86    56%     +1.08      14
-    evolved    1-50      32/100   32%     -3.60       0
-    actuary    1-50      58/92    63%     +2.50       8
-    actuary    51-150   108/186   58%     +2.20      14     fresh seeds
-    actuary    1-150    166/278   60%     +3.24      22     pooled
-    actuary    51-150 at jitter 0.05:  109/191  57%  +1.95   9
-
-- **evolved needs the floor.** Its weights were trained at 0.10, so a thinner
-  edge moves its features off the distribution it learned on: the claudebot
-  mechanism, in a trained bot.
-- **actuary is better without it.** Its margins are not absolutes padded to
-  cover production and reinforcements; its ledger projects those itself, so
-  pricing the real jitter is simply more accurate. The lead held on fresh seeds
-  and leans the same way at 0.05. Above 0.10 the floor never binds, so removing
-  it would change nothing at the default or wilder settings.
-- **marshal and thinker** do not move measurably.
-- **What this does not show.** It is self-play only: whether unfloored actuary
-  also gains against marshal, evolved and knower is unmeasured, and the
-  heuristic's reserve knobs are the warning that a self-play gain need not
-  survive the roster. knower was left out: the prototype patched `combat.edge_*`
-  for the whole call, which would also have unfloored knower's predictions of
-  every rival. The tool unfloors the bot's own module only, so knower can be
-  read against another bot; in knower self-play the unfloored copy still models
-  the floored one without its floor, since the two share a module.
-
-These games were played with the wall-clock guards live, by a prototype of
-`tools/jitter_floor.py`; 18 of them (actuary, evolved and thinker, seeds 1-3,
-both seatings) replay identically under the tool with `--budget-scale 1`. The
-tool lifts the guards 100x by default, as the ladder does, and records under
-`results/jitter-floor/`. To regenerate the table, and to take the next step:
-
-    uv run python tools/jitter_floor.py --bot actuary --jitter 0 0.05 --seeds 1-150
-    uv run python tools/jitter_floor.py --bot actuary --vs marshal --jitter 0
-
-Shipping it would move actuary's play on every map below 0.10 jitter, and so
-its leaderboard bot rows (`tools/bot_rerun.py actuary`).
+**Is the floor still needed below 0.10?** Bot by bot: actuary and knower shipped
+without it, evolved and Claudebot need it. The measurements, with two seats and
+with three or four, are in [`jitter-floor.md`](jitter-floor.md).
 
 ## Defender advantage and the AI (`ai._frontier_order`)
 
@@ -928,7 +886,7 @@ never registered; `ai.decide` plays it as its family at its stop
     menu sliders. They move in opposite directions, since the advantage belongs
     to whoever holds the system. Most `models/` bots' margins are pads/absolutes
     over those, with the edge's jitter half floored at each bot's `TUNED_SWING`
-    (the swing it was fitted at), so a knob can only ever *raise* a margin above
+    (the swing it was fitted at; actuary and knower have none), so a knob can only ever *raise* a margin above
     its measured figure — nothing in the roster moves at the 0.10/1.0 defaults.
     Clearing an edge is not a promise of capture: ties break to the defender and
     matched forces annihilate to neutral, hence the `target.ships + 1` floors.

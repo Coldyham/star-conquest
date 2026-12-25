@@ -199,7 +199,7 @@ def test_a_stored_council_seat_is_warned_about_as_council(kn):
 
 def test_the_traps_rebuild_the_strikes_council_really_sent(kn):
     from tests import council_traps
-    assert [sent for *_, sent in council_traps.probe()] == [7, 11, 0, 13, 15, 10]
+    assert [sent for *_, sent in council_traps.probe()] == [3, 5, 13, 5, 15, 10]
 
 
 @pytest.mark.xfail(strict=True, reason="council's rollouts do not foresee a person's relief")

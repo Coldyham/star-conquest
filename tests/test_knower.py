@@ -1045,3 +1045,13 @@ def test_flee_runs_on_search_alone(kn, monkeypatch):
     monkeypatch.setattr(kn, "FLEE_BELOW", 0.0)
     state, orc, root = _doomed(kn, left=3, wave=20)
     assert real(state, orc, 2, root) == root
+
+
+def test_the_margins_price_the_live_jitter_with_no_floor(kn, monkeypatch):
+    """No `TUNED_SWING` under the edge: below 0.10 knower measured level or better
+    at every stop without it (docs/design/jitter-floor.md)."""
+    monkeypatch.setattr(config, "DEFENDER_ADVANTAGE", 1.0)
+    for jitter in (0.0, 0.05, 0.10, 0.20):
+        monkeypatch.setattr(config, "COMBAT_JITTER", jitter)
+        swing = (1 + jitter) / (1 - jitter)
+        assert kn._posture().defend_margin == pytest.approx(swing + kn.DEFEND_PAD)
