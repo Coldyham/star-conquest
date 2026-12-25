@@ -120,20 +120,30 @@ actuary, plus thinker at four.
     Predict      3    0.05     600    17%   17%    20/20   +0.00
     Predict      4    0        600    14%   14%    27/30   -0.41
     Predict      4    0.05     600    13%   14%    27/24   +0.45
+    Search       3    0        120    52%   53%     7/6    +0.38
+    Search       4    0        100    51%   61%    13/3    +2.50
+    Council      3    0        150    55%   59%    40/34   +0.70
+    Council      4    0        120    52%   57%    32/26   +0.77
 
 **Against its own floored self.** Four seats, two copies without the floor and two
 with it, in two seatings; the share of decided games won by an unfloored copy:
 
     actuary   0       212/388  55%  +2.05        Predict   0       205/374  55%  +2.60
     actuary   0.05    225/393  57%  +3.32        Predict   0.05    215/382  56%  +3.25
-    Search    0        67/150  45%  -1.57        Council   0        82/146  56%  +1.92
+    Search    0       193/397  49%  -0.67        Council   0        82/146  56%  +1.92
+    Search    0.05     75/150  50%  +0.00        Council   0.05     49/98   50%  +0.00
 
-- **Removing the floor does no measurable harm to actuary or Predict** with more
-  seats, and each beats its floored self as it does with two.
+- **Removing the floor does no measurable harm to either bot at any stop tried**
+  with more seats: nothing is past z 2 on the losing side. actuary and Predict beat
+  their floored selves as they do with two; Search and Council are level.
 - **The two-seat gain against rivals mostly does not carry over.** At jitter 0
-  actuary gained 11 points against marshal alone and nothing here. Its one gain, at
-  three seats and 0.05, is one cell of eight.
-- **Search is not settled:** 45% is within chance of level on 75 seeds.
+  actuary gained 11 points against marshal alone and nothing here. The two cells
+  past z 2 (actuary at three seats and 0.05, Search at four and 0) are two of
+  twelve, and Search's rests on 100 pairs.
+- **Search first read 45%** against its floored self (75 seeds, z -1.57); 125 fresh
+  seeds read 126/247, 51%. The row above pools them.
+- Not run: actuary's Greedy, Learning and Hunt with more than two seats, and
+  Search and Council among rivals at 0.05.
 
 ## Reproducing it
 

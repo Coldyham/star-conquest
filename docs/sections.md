@@ -179,7 +179,7 @@ line gives only the verdict. Ideas that lost are in
 
 ## jitter-floor.md: the swing floor below 0.10 (split from bots.md)
 - jitter-floor.md · **Self-play, against the roster, the other bots, knower two ways.** actuary shipped without it (76% from 65% against marshal at jitter 0); knower too (57% from 47% at Search against actuary; Council 56% against its floored self); evolved and Claudebot need it; marshal and thinker level.
-- jitter-floor.md · **Three and four seats.** Level among fixed rivals; actuary and Predict still beat their floored selves; Search not settled.
+- jitter-floor.md · **Three and four seats.** Level among fixed rivals; actuary and Predict still beat their floored selves; Search and Council level with theirs.
 
 ## external-bots.md (split from bots.md)
 - external-bots.md · **The in-app bot maker: built, measured, not merged.** Branch `bot-maker`, PR #20; why it is decided against.
