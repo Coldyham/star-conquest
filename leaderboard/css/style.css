@@ -1355,7 +1355,7 @@ button.streak-week:active:not(:disabled) { transform: none; box-shadow: none; }
 .pip.future, .pip.none { border: 1px solid #1a1f36; }
 .wk-day .pip.is-today { outline: 1px solid var(--cyan); outline-offset: 2px; }
 
-/* A day whose best human score is this player's, alone or tied: a small crown,
+/* A day whose best human score is this player's (playerBestDays): a small crown,
    in the middle of a pip and the corner of a calendar day. */
 .pip.crowned, .cal-day.crowned { position: relative; }
 .pip.crowned::after, .cal-day.crowned::after {

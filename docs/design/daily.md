@@ -664,6 +664,9 @@ so another player's card, or a signed-out visitor, sees the green it always did
 **A crown on the best score** (the author, 2026-12-23). On anyone's player card,
 both kinds' bars and calendars put a small crown on a day whose best human score
 is that player's, alone or tied on turns and ships lost (the tooltip says which).
+A tie counts only when posted on the day (the author, 2026-12-25): once the
+embargo lifts, the leader's replay can be watched and copied. A best first set
+after the day belongs to whoever posted it first.
 It follows the standings as they are now, so a later score from the archive can
 take it; *Winner of the day* is the badge that can't be taken. Today's shows too:
 the daily page already names the leader under the embargo

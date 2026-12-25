@@ -227,7 +227,10 @@ export function playerDays(scores, dailyGames) {
 /**
  * Which days' dailies one player holds the best human score on, of each kind:
  * `{board, puzzle}`, each a Map of day to `"best"` (theirs alone) or `"tied"`
- * (another player's best has the same turns and ships lost). `field` is every
+ * (another holder has the same turns and ships lost). Whoever posted the best
+ * first holds it, and so does anyone who matched it within the day, its replays
+ * still embargoed; a tie posted later could be copied from the leader's replay
+ * and holds nothing. `field` is every
  * counted score on `dailyGames`' maps, `{game_key, user_id, user_name, turns,
  * lost, hand, submitted_at}`. As `standings` ranks them now: a later score from
  * the archive can take the best, and one autoplayed through is no rival.
@@ -246,8 +249,9 @@ export function playerBestDays(userId, dailyGames, field) {
     out[kind] = new Map();
     for (const [day, rows] of byDay) {
       const ranked = standings(rows);
-      const top = ranked.filter((s) => s.turns === ranked[0].turns && s.lost === ranked[0].lost);
-      if (top.some((s) => s.user_id === userId)) out[kind].set(day, top.length > 1 ? "tied" : "best");
+      const holders = ranked.filter((s, i) => i === 0 || (s.turns === ranked[0].turns
+        && s.lost === ranked[0].lost && postedOn(s.submitted_at, day)));
+      if (holders.some((s) => s.user_id === userId)) out[kind].set(day, holders.length > 1 ? "tied" : "best");
     }
   }
   return out;

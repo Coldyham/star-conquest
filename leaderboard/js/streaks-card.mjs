@@ -5,8 +5,8 @@
 // or later from the archive. On the player's own card (signed in, owning the
 // name) a puzzle day whose par they met is gold, striped when they matched only
 // its turns (schema.sql's sc_my_par_days); nobody else's card asks. On anyone's
-// card a day whose best human score is theirs, alone or tied, wears a crown
-// (daily.mjs's playerBestDays). Optional, like the Badges panel: a read that
+// card a day whose best human score is theirs, alone or tied on the day, wears a
+// crown (daily.mjs's playerBestDays). Optional, like the Badges panel: a read that
 // fails leaves the panel hidden and never touches the rest of the card.
 
 import { eq, inList, rpc, select } from "./api.mjs";
