@@ -401,6 +401,18 @@ def campaign_tick(ui: Ui, settings: Settings, watch: campaign.Watcher) -> None:
     ui.campaign_status = watch.status
 
 
+def match_label(log: GameLog) -> str:
+    """What a saved match's file is named after (`files.match_file`): the daily
+    or the campaign node its setup is known to be on this device, or ``""``."""
+    settings = Settings.from_dict(log.settings)
+    settings.seed = log.seed
+    day, kind = daily.daily_of(settings)
+    if day:
+        return f"daily_{day}_{'puzzle' if kind == daily.PUZZLE else 'map'}"
+    week, node = campaign.node_of(settings)
+    return f"campaign_{week}_{node}" if week else ""
+
+
 def stamp_campaign(ui: Ui, watch: campaign.Watcher) -> None:
     """Record what the campaign said about this setup as a match begins (Start,
     or a Retry or fork that plays it again from now), for the grace. A rewind

@@ -76,9 +76,15 @@ def setup_file(settings: Settings, name: str = "") -> Download:
     return Download(file_name(name, SETUP_NAME), text)
 
 
-def match_file(log: GameLog) -> Download:
-    """A match's log, as `GameLog.save` writes it under ``games/``."""
-    return Download(file_name(f"game_{log.match_id}", "game"), json.dumps(log.to_dict(), indent=2))
+def match_file(log: GameLog, label: str = "") -> Download:
+    """A match's log, as `GameLog.save` writes it under ``games/``, named
+    ``label`` (`app.match_label`: the daily or campaign node it was) and its
+    turns: ``daily_2026-12-25_map_24-turns.json``. Unlabelled, it is named by
+    when it was last played, ``game_2026-12-25T14-30-05Z_24-turns.json``: UTC,
+    with dashes since a file name can't hold a colon."""
+    when = log.updated_at.replace("+00:00", "Z").replace(":", "-")
+    name = f"{label or f'game_{when or log.match_id}'}_{log.turn_count}-turns"
+    return Download(file_name(name.replace(" ", "-"), "game"), json.dumps(log.to_dict(), indent=2))
 
 
 def map_file(recipe: CustomMap, name: str = "") -> Download:

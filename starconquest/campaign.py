@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from urllib.parse import urlencode
 
 from . import pbp, webstore
-from .paths import LEADERBOARD_CAMPAIGN_PATH, is_web
+from .paths import LEADERBOARD_CAMPAIGN_PATH, WEB_CAMPAIGN_NODES_KEY, is_web
 from .settings import Settings
 
 # How long a setup must sit unchanged on the menu before it is looked up, so
@@ -50,6 +50,8 @@ SETTLE_S = 0.6
 # How often a node already found is asked about again, menu or game, so a
 # neighbour lost mid-game starts its grace countdown without a reload.
 REFRESH_S = 120.0
+# How many nodes are remembered by name (`remember`): a few weeks' worth.
+REMEMBER_MAX = 60
 
 
 @dataclass(frozen=True)
@@ -372,6 +374,36 @@ def fetch(token: str, name: str, start: str | None = None) -> pbp.Request | None
     return pbp.request(f"{endpoint}?{query(token, name, start)}")
 
 
+def _kept() -> dict[str, tuple[str, str]]:
+    """Challenge key -> ``(week, node name)``, oldest first."""
+    try:
+        data = json.loads(webstore.get(WEB_CAMPAIGN_NODES_KEY) or "{}")
+    except ValueError:
+        return {}
+    return {key: (value[0], value[1]) for key, value in (data.items() if isinstance(data, dict) else ())
+            if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value)}
+
+
+def remember(settings: Settings, status: Status) -> None:
+    """Keep that ``settings`` is ``status``'s node. Only its name: where the
+    node stands is asked afresh each time."""
+    if not status.week:
+        return
+    kept, key, node = _kept(), settings.challenge_key(), (status.week, status.name)
+    if kept.get(key) == node:
+        return
+    kept.pop(key, None)
+    kept[key] = node
+    newest = list(kept.items())[-REMEMBER_MAX:]
+    webstore.set(WEB_CAMPAIGN_NODES_KEY, json.dumps(dict(newest), separators=(",", ":")))
+
+
+def node_of(settings: Settings) -> tuple[str, str]:
+    """``(week, node name)`` of the campaign node ``settings`` is known to be,
+    or ``("", "")``."""
+    return _kept().get(settings.challenge_key(), ("", ""))
+
+
 class Watcher:
     """Keeps ``status`` current for whatever setup it is pumped with.
 
@@ -432,6 +464,8 @@ class Watcher:
             self._request = None
             if state == pbp.OK:
                 self.status = parse(body, now)
+                if self.status is not None:
+                    remember(settings, self.status)
             elif state == pbp.MISSING:
                 self.status = None     # not a node (any more): nothing to show
             # Any other failure keeps the last answer rather than flickering it.
