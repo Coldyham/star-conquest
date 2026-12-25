@@ -496,7 +496,7 @@ class Session:
             except (OSError, ValueError):
                 continue
             if log.turn_count:
-                self._download(files.match_file(log, app.match_label(log)))
+                self._download(files.match_file(log, app.match_label(log), app.match_lost(log)))
                 return
         self._say("No match to save yet", False)
 
@@ -946,7 +946,8 @@ class Session:
         elif name == "download" and state.winner is not None:
             # The end screen's download icon: this match's log, to keep a try
             # before posting it (as the menu's "download last game" would).
-            hostio.emit("download", **files.match_file(self.log, app.match_label(self.log)).effect())
+            lost = state.players[ui.human_id].ships_lost
+            hostio.emit("download", **files.match_file(self.log, app.match_label(self.log), lost).effect())
         return {"fresh": False, "view": self._view()}
 
     def _fork(self, turn: int) -> dict:

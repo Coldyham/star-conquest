@@ -76,14 +76,17 @@ def setup_file(settings: Settings, name: str = "") -> Download:
     return Download(file_name(name, SETUP_NAME), text)
 
 
-def match_file(log: GameLog, label: str = "") -> Download:
+def match_file(log: GameLog, label: str = "", lost: int | None = None) -> Download:
     """A match's log, as `GameLog.save` writes it under ``games/``, named
     ``label`` (`app.match_label`: the daily or campaign node it was) and its
-    turns: ``daily_2026-12-25_map_24-turns.json``. Unlabelled, it is named by
-    when it was last played, ``game_2026-12-25T14-30-05Z_24-turns.json``: UTC,
-    with dashes since a file name can't hold a colon."""
+    turns and ships ``lost`` (left out when None):
+    ``daily_2026-12-25_map_24-turns_3-lost.json``. Unlabelled, it is named by
+    when it was last played, ``game_2026-12-25T14-30-05Z_24-turns_3-lost.json``:
+    UTC, with dashes since a file name can't hold a colon."""
     when = log.updated_at.replace("+00:00", "Z").replace(":", "-")
     name = f"{label or f'game_{when or log.match_id}'}_{log.turn_count}-turns"
+    if lost is not None:
+        name += f"_{lost}-lost"
     return Download(file_name(name.replace(" ", "-"), "game"), json.dumps(log.to_dict(), indent=2))
 
 

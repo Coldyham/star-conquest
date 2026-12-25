@@ -413,6 +413,19 @@ def match_label(log: GameLog) -> str:
     return f"campaign_{week}_{node}" if week else ""
 
 
+def match_lost(log: GameLog) -> int | None:
+    """The ships the player (seat 1) lost in a saved match, which its log
+    doesn't say: read off the replayed board. None for a match from older
+    rules, whose replay may not be the game that was played."""
+    if not log.is_current:
+        return None
+    try:
+        state, _ = replay.reconstruct(log)
+        return state.players[1].ships_lost
+    except (ValueError, TypeError, KeyError, AttributeError, IndexError):
+        return None
+
+
 def stamp_campaign(ui: Ui, watch: campaign.Watcher) -> None:
     """Record what the campaign said about this setup as a match begins (Start,
     or a Retry or fork that plays it again from now), for the grace. A rewind

@@ -1441,7 +1441,7 @@ def test_the_last_match_is_saved_and_opens_again_to_watch(session, games):
         _menu(session, "turn.end")
     _menu(session, "menu.open")
     [dl] = _effects(_call(session, "menu.press", key="save_game"), "download")
-    assert re.fullmatch(r"game_\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ_3-turns\.json", dl["name"])
+    assert re.fullmatch(r"game_\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ_3-turns_0-lost\.json", dl["name"])
     res = _menu(session, "file.open", name=dl["name"], text=dl["text"])
     assert res["game"]["view"]["history"]["turn"] == 0 and session.ui.watched
 
@@ -1453,18 +1453,21 @@ def test_a_saved_match_is_named_for_its_daily_or_campaign_node(monkeypatch, tmp_
 
     def name(seed):
         log = replay.GameLog(seed=seed, settings=Settings(seed=None).to_dict(), turns=[{}] * 24)
-        return files.match_file(log, app.match_label(log)).name
+        return files.match_file(log, app.match_label(log), 3).name
 
     daily.remember("2026-12-25", Settings(seed=1))
     daily.remember("2026-12-25", Settings(seed=2), daily.PUZZLE)
     for seed, node in ((3, {"id": 7, "kind": "field", "name": "Mädler"}), (4, {"id": 12, "kind": "home"})):
         body = {"week_start": "2026-12-21", "now": 0, "node": node, "status": {"why": "own"}}
         campaign.remember(Settings(seed=seed), campaign.parse(json.dumps(body), 0.0))
-    assert name(1) == "daily_2026-12-25_map_24-turns.json"
-    assert name(2) == "daily_2026-12-25_puzzle_24-turns.json"
-    assert name(3) == "campaign_2026-12-21_Mädler_24-turns.json"
-    assert name(4) == "campaign_2026-12-21_Home-12_24-turns.json"
+    assert name(1) == "daily_2026-12-25_map_24-turns_3-lost.json"
+    assert name(2) == "daily_2026-12-25_puzzle_24-turns_3-lost.json"
+    assert name(3) == "campaign_2026-12-21_Mädler_24-turns_3-lost.json"
+    assert name(4) == "campaign_2026-12-21_Home-12_24-turns_3-lost.json"
     assert name(5).startswith("game_20")
+    old = replay.GameLog(seed=5, settings=Settings().to_dict(), turns=[{}], rules_version=0)
+    assert app.match_lost(old) is None
+    assert files.match_file(old, "x", app.match_lost(old)).name == "x_1-turns.json"
 
 
 def test_a_map_file_opens_on_the_menu_and_in_the_maker(session, games):
