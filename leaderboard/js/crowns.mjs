@@ -78,6 +78,18 @@ export function crownTable(holders, steals) {
   );
 }
 
+/**
+ * What a steal beat the old record by: "28 → 14 turns", or on equal turns the
+ * ships lost that decided it, "7 turns each, 5 → 3 ships lost". A board whose
+ * `crown_steals` is older than its `lost` columns still says which it was.
+ */
+export function stealMargin(steal) {
+  if (steal.turns !== steal.from_turns) return `${steal.from_turns} → ${steal.turns} turns`;
+  const lost = steal.lost == null || steal.from_lost == null
+    ? "fewer ships lost" : `${steal.from_lost} → ${steal.lost} ships lost`;
+  return `${steal.turns} turns each, ${lost}`;
+}
+
 /** A week's steals newest first, for the feed. */
 export function stealFeed(steals) {
   return [...steals].sort((a, b) => Date.parse(b.submitted_at) - Date.parse(a.submitted_at));

@@ -1127,6 +1127,8 @@ button:disabled { animation: none; opacity: 0.45; cursor: default; }
 .steals .steal { padding: 0.55rem 0; overflow-wrap: anywhere; }
 .steals .steal + .steal { border-top: 1px dashed rgba(42, 35, 80, 0.9); }
 .steals .when { color: var(--dim); font-size: 0.9em; }
+.steals .card-tags { margin-top: 0.4rem; }
+.steals .card-tags:empty { margin: 0; }
 
 /* A score whose replay the worker checked (score_checks.verdict = 'verified'). */
 .verified { margin-left: 0.35em; color: var(--green); cursor: help; }

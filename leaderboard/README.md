@@ -772,7 +772,9 @@ whose record you hold; a **steal** is a score that strictly beat the record it
 found, where that record was somebody else's. Tying never steals — the earliest
 to reach a result keeps it, as `game_summary` already credits — and beating your
 own record is just an improvement. Steals count in the week they were posted,
-Monday 00:00 UTC to the next; `?week=` browses back.
+Monday 00:00 UTC to the next; `?week=` browses back. Each steal in the feed says
+what decided it (the turns, or on equal turns the ships lost) and carries the
+badge of the campaign node or daily its map was.
 
 All of it is three views in `schema.sql`, with nothing stored: `counted_scores`
 is the eligibility rule (a verified score; one still waiting on its replay, for
