@@ -127,8 +127,8 @@ The knobs and the two break-even multiples derived from them are both sent, and
 the redundancy is the point. Pricing a fight off a live figure rather than a
 constant is the one thing `CLAUDE.md` insists every bot does, and re-deriving
 `(1+j)/(1-j)` in a second language is precisely the kind of duplicate that drifts
-without anything failing. Floor the jitter half at the swing you tuned at, as the
-roster's bots do with `TUNED_SWING` — the runner cannot do it for you, since it
+without anything failing. Floor the jitter half at the swing you tuned at, as most
+of the roster's bots do with `TUNED_SWING` — the runner cannot do it for you, since it
 does not know what you fitted.
 
 **`map`** is everything static for the match: `systems` as `id`, `pos`,

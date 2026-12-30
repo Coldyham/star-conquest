@@ -101,8 +101,6 @@ from starconquest import combat, config, engine
 from starconquest.model import Order
 
 # --- tunables -------------------------------------------------------------- #
-TUNED_SWING = 1.1 / 0.9     # the +/-10% swing the margins were fitted at: a floor
-                            # under the live edge's jitter half, never an answer
 HORIZON_PAD = 3             # turns projected past the longest lane on the board
 HORIZON_MAX = 40            # an iteration bound for a pathological hand map
 TAIL_TURNS = 24.0           # a held system is worth this many turns of its income
@@ -330,8 +328,11 @@ class _Ledger:
         sysmap = state.systems
         self.ids = sorted(sysmap)
         # The two edges are adv * swing and swing / adv, so both halves come back
-        # out of them: no constant stands in for either slider.
-        attack, defend = combat.edge_attacking(TUNED_SWING), combat.edge_defending(TUNED_SWING)
+        # out of them: no constant stands in for either slider. Unlike the rest of
+        # the roster there is no swing floor: the ledger projects production and
+        # relief itself, so no margin here is a pad a gentler jitter could thin
+        # (docs/design/jitter-floor.md).
+        attack, defend = combat.edge_attacking(), combat.edge_defending()
         self.swing, self.advantage = math.sqrt(attack * defend), math.sqrt(attack / defend)
         self.rivals = [p.id for p in state.players.values()
                        if not p.is_neutral and p.id != pid and p.alive]

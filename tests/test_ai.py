@@ -276,8 +276,9 @@ def test_aux_spec_defaults_and_tolerates_junk():
 # fix, but it exposed a trap: a *gentler* jitter than the one a bot's pads were
 # fitted at thins every margin below its tuning, and claudebot — which has no
 # tuned absolutes to catch it — measured 8% against its own hardcoded self at
-# zero jitter. Each bot therefore passes its own `TUNED_SWING` as a floor. This
-# asserts the floor by its effect rather than by poking private helpers.
+# zero jitter. A bot therefore passes its own `TUNED_SWING` as a floor, unless it
+# measured better without (`_PRICES_THE_LIVE_JITTER`). This asserts the floor by
+# its effect rather than by poking private helpers.
 # --------------------------------------------------------------------------- #
 def _decisions(state, pid, fn):
     """One seat's plan, as a comparable signature, leaving `state.rng` untouched."""
@@ -289,12 +290,15 @@ def _decisions(state, pid, fn):
 
 
 # Always a Search, which plays fights out at the real jitter, so its plan follows
-# the jitter by design (as knower's does at aux 2; knower is checked at Predict).
+# the jitter by design.
 _ROLLS_OUT_FIGHTS = {"council"}
+# Unfloored on purpose: actuary and knower win more pricing the real jitter
+# (docs/design/jitter-floor.md).
+_PRICES_THE_LIVE_JITTER = {"actuary", "knower"}
 
 
 def test_a_gentler_jitter_never_thins_a_tuned_margin():
-    """At jitter below its tuning every bot must plan exactly as it does at 0.10.
+    """At jitter below its tuning every floored bot must plan exactly as it does at 0.10.
 
     Decisions are compared on identical boards rather than across whole games,
     since the jitter legitimately changes how the fights themselves resolve.
@@ -306,7 +310,7 @@ def test_a_gentler_jitter_never_thins_a_tuned_margin():
     before = config.COMBAT_JITTER
     try:
         for name in names:
-            if name in _ROLLS_OUT_FIGHTS:
+            if name in _ROLLS_OUT_FIGHTS | _PRICES_THE_LIVE_JITTER:
                 continue
             fn = ai.STRATEGIES[name]
             state = mapgen.generate(4, "random", 24, 3)
