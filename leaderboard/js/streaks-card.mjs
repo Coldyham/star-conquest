@@ -4,13 +4,15 @@
 // days; a tap on the bar opens a month calendar of every day won, on the day
 // or later from the archive. On the player's own card (signed in, owning the
 // name) a puzzle day whose par they met is gold, striped when they matched only
-// its turns (schema.sql's sc_my_par_days); nobody else's card asks. Optional, like the Badges panel: a read that
+// its turns (schema.sql's sc_my_par_days); nobody else's card asks. On anyone's
+// card a day whose best human score is theirs, alone or tied on the day, wears a
+// crown (daily.mjs's playerBestDays). Optional, like the Badges panel: a read that
 // fails leaves the panel hidden and never touches the rest of the card.
 
 import { eq, inList, rpc, select } from "./api.mjs";
 import { storedSession } from "./auth.mjs";
 import {
-  WEEKDAYS, addDays, addMonths, dayParam, monthWeeks, parDays, playerDays, playerStreaks, shortDate, weekDays,
+  WEEKDAYS, addDays, addMonths, dayParam, monthWeeks, parDays, playerBestDays, playerDays, playerStreaks, shortDate, weekDays,
 } from "./daily.mjs";
 import { clear, el } from "./format.mjs";
 
@@ -33,6 +35,8 @@ const STATE_TEXT = {
 
 const PAR_TEXT = { par: ", met par", "par-turns": ", matched par's turns" };
 
+const BEST_TEXT = { best: ", best score", tied: ", tied for best score" };
+
 // sc_my_par_days answers at most this many days in one call.
 const PAR_SPAN = 400;
 
@@ -49,6 +53,22 @@ async function ownParDays(nameKey, from, to) {
   }
 }
 
+/** The days whose best human score is this player's, of each kind; none when
+ * the read fails, which costs the crowns and not the panel. */
+async function bestDays(userId, games) {
+  try {
+    const keys = [...new Set(games.map((g) => g.game_key))];
+    const pages = [];
+    for (let i = 0; i < keys.length; i += CHUNK) {
+      pages.push(select("counted_scores?select=game_key,user_id,user_name,turns,lost,hand,submitted_at"
+        + `&hand=gt.0&game_key=${inList(keys.slice(i, i + CHUNK))}&limit=10000`));
+    }
+    return playerBestDays(userId, games, (await Promise.all(pages)).flat());
+  } catch {
+    return playerBestDays(userId, [], []);
+  }
+}
+
 const days = (n) => `${n} ${n === 1 ? "day" : "days"}`;
 const monthName = (day) => new Date(`${day}T00:00:00Z`)
   .toLocaleString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -56,7 +76,7 @@ const monthName = (day) => new Date(`${day}T00:00:00Z`)
 /** Draw one player's running streaks into `box`, or leave it hidden. */
 export async function drawStreaks(box, nameKey) {
   const today = dayParam(Date.now());
-  let found, won, firstDay, par;
+  let found, won, firstDay, par, best;
   try {
     const users = await select(`users?select=id&name_key=${eq(nameKey)}`);
     if (!users.length) return;
@@ -76,9 +96,12 @@ export async function drawStreaks(box, nameKey) {
     firstDay = first.length ? first[0].day : null;
     const puzzleDays = [...won.puzzle.keys()].sort();
     const floor = addDays(today, -PAR_SPAN);
-    par = puzzleDays.length
-      ? await ownParDays(nameKey, puzzleDays[0] > floor ? puzzleDays[0] : floor, today)
-      : new Map();
+    [par, best] = await Promise.all([
+      puzzleDays.length
+        ? ownParDays(nameKey, puzzleDays[0] > floor ? puzzleDays[0] : floor, today)
+        : new Map(),
+      bestDays(users[0].id, games),
+    ]);
   } catch {
     return;
   }
@@ -91,15 +114,16 @@ export async function drawStreaks(box, nameKey) {
   clear(box).append(
     el("h2", { class: "section-title", text: "Daily streaks" }),
     el("div", { class: "tally streaks" }, KIND_ROWS.map((row) => streakRow(row, found[row.kind], won[row.kind],
-      stateOf(won[row.kind]), row.kind === "puzzle" ? par : new Map(), today))),
+      stateOf(won[row.kind]), row.kind === "puzzle" ? par : new Map(), best[row.kind], today))),
   );
   box.hidden = false;
 }
 
-function streakRow({ kind, title, href }, run, wins, stateOf, par, today) {
-  // A par day is a won day too: the gold class goes beside "day" or "later".
-  const classOf = (day) => `${stateOf(day)}${par.has(day) ? ` ${par.get(day)}` : ""}`;
-  const textOf = (day) => `${STATE_TEXT[stateOf(day)]}${PAR_TEXT[par.get(day)] || ""}`;
+function streakRow({ kind, title, href }, run, wins, stateOf, par, best, today) {
+  // A par day is a won day too: the gold class goes beside "day" or "later",
+  // and so does the crown's.
+  const classOf = (day) => `${stateOf(day)}${par.has(day) ? ` ${par.get(day)}` : ""}${best.has(day) ? " crowned" : ""}`;
+  const textOf = (day) => `${STATE_TEXT[stateOf(day)]}${PAR_TEXT[par.get(day)] || ""}${BEST_TEXT[best.get(day)] || ""}`;
   const figs = el("span", run.days
     ? {
       class: "tally-figs",
@@ -163,6 +187,9 @@ function streakRow({ kind, title, href }, run, wins, stateOf, par, today) {
         ...(par.size ? [
           " ", el("span", { class: "pip day par", "aria-hidden": "true" }), " par ",
           el("span", { class: "pip day par-turns", "aria-hidden": "true" }), " par's turns",
+        ] : []),
+        ...(best.size ? [
+          " ", el("span", { class: "pip crown-key crowned", "aria-hidden": "true" }), " best score",
         ] : []),
       ]),
     );
