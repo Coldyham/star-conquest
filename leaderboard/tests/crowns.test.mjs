@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  crownTable, parseWeek, stealFeed, stealsIn, weekAfter, weekBefore, weekParam, weekStart,
+  crownTable, parseWeek, stealFeed, stealMargin, stealsIn, weekAfter, weekBefore, weekParam, weekStart,
 } from "../js/crowns.mjs";
 
 const utc = (iso) => new Date(iso);
@@ -56,6 +56,13 @@ test("a week with no steals still lists who holds crowns", () => {
     { key: "ann", name: "Ann", crowns: 1, steals: 0 },
   ]);
   assert.deepEqual(crownTable([], []), []);
+});
+
+test("a steal says what beat the record: turns, or on equal turns the ships lost", () => {
+  assert.equal(stealMargin({ turns: 14, from_turns: 28, lost: 9, from_lost: 2 }), "28 → 14 turns");
+  assert.equal(stealMargin({ turns: 7, from_turns: 7, lost: 0, from_lost: 5 }), "7 turns each, 5 → 0 ships lost");
+  // A board whose crown_steals has no `lost` yet.
+  assert.equal(stealMargin({ turns: 7, from_turns: 7 }), "7 turns each, fewer ships lost");
 });
 
 test("the feed is newest first", () => {

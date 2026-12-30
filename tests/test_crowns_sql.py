@@ -88,9 +88,9 @@ def test_crowns_go_to_the_first_holder_of_the_best_result_on_contested_maps(boar
 
 
 def test_only_beating_somebody_elses_record_is_a_steal(board):
-    rows = _psql("select game_key, taker_name, from_name, turns, from_turns"
+    rows = _psql("select game_key, taker_name, from_name, turns, from_turns, lost, from_lost"
                  " from crown_steals order by game_key", board)
-    assert rows.splitlines() == ["lost|cara|alice|20|20", "steal|bob|alice|40|50"]
+    assert rows.splitlines() == ["lost|cara|alice|20|20|4|5", "steal|bob|alice|40|50|9|3"]
 
 
 def test_campaign_scores_are_the_weeks_hand_played_scores_on_its_nodes(board):

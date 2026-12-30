@@ -927,8 +927,8 @@ cross join lateral (
 -- ---------------------------------------------------------------------------
 -- crown_steals: one row per counted score that strictly beat the record it found
 -- on arrival, where that record belonged to somebody else. Beating your own
--- record, tying one, and the first score on an empty map are not steals. Names
--- and turns only, which game_summary already shows on an embargoed map.
+-- record, tying one, and the first score on an empty map are not steals. Names,
+-- turns and ships lost only, which game_summary already shows on an embargoed map.
 -- ---------------------------------------------------------------------------
 create or replace view public.crown_steals
   with (security_invoker = true) as
@@ -939,7 +939,10 @@ select
   s.user_name  as taker_name,
   prior.user_name as from_name,
   s.turns,
-  prior.turns  as from_turns
+  prior.turns  as from_turns,
+  -- New columns go last. What decides a steal on equal turns.
+  s.lost,
+  prior.lost   as from_lost
 from public.counted_scores s
 cross join lateral (
   select p.user_id, p.user_name, p.turns, p.lost
