@@ -469,7 +469,9 @@ The last of what pygame's shell does that `/next/` did not.
   match or map holds, and what a picked file is, by its shape, never its
   name). The menu's Files list saves the setup (pygame's Save, as
   `Settings.save` writes it, less any challenge: a challenge travels by
-  clipboard only) and the last match (its log, from the games folder), each a
+  clipboard only) and the last match (its log, from the games folder; named for its daily or
+  campaign node where this device knows it, `app.match_label`, else for when it
+  was played), each a
   ``download`` effect the page hands the browser as a file. Open a file is
   the page's file picker, opened on the press itself, as a browser requires;
   its text goes to `file.open`: a setup loads onto the menu, a map becomes the

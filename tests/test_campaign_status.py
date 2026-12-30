@@ -11,12 +11,19 @@ import datetime as dt
 import json
 import time
 
-
+import pytest
 
 from starconquest import app, campaign, config, mapgen, pbp, webstore
 from starconquest.geometry import WorldView
 from starconquest.settings import Settings
 from starconquest.viewstate import Ui
+
+
+@pytest.fixture(autouse=True)
+def _store(monkeypatch, tmp_path):
+    """A looked-up node is remembered (`campaign.remember`): never in the real store."""
+    monkeypatch.setattr(campaign.webstore, "_file_path", lambda: tmp_path / "kv.json")
+
 
 MIN = 60_000
 NOW = 1_800_000_000_000.0   # the server's clock, ms
@@ -157,6 +164,8 @@ def test_the_watcher_asks_once_the_setup_settles_then_refreshes(monkeypatch):
     sent[0].answer = (pbp.OK, answer(why="grace", graceUntil=NOW + 30 * MIN))
     watch.pump(settings, now=1.0)
     assert watch.status is not None and watch.status.received == 1.0
+    assert campaign.node_of(settings) == ("2026-09-28", "Node 3")   # what a saved match is named after
+    assert campaign.node_of(Settings(seed=43)) == ("", "")
     watch.pump(settings, now=1.0 + campaign.REFRESH_S - 1)
     assert len(sent) == 1
     watch.pump(settings, now=1.0 + campaign.REFRESH_S)

@@ -32,6 +32,9 @@ WEB_GAUNTLETS_KEY = "sc_gauntlets"
 # (`daily.remember`), so a game started on one is known as the daily. A
 # fortnight at most. Never progress: that is `WEB_BESTS_KEY`, as for any game.
 WEB_DAILIES_KEY = "sc_dailies"
+# The campaign nodes this device has looked up, as challenge key -> [week, node
+# name] (`campaign.remember`), so a saved match's file is named after its node.
+WEB_CAMPAIGN_NODES_KEY = "sc_campaign_nodes"
 # Runs of gauntlets (`run.runs`): the one active run and the last few finished,
 # each a record of the stages it played and how each went. Unlike a stage clear
 # this is stored, not derived: a run is a sequence of games, and bests keep only
